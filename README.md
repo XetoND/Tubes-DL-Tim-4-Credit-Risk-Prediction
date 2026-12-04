@@ -73,7 +73,7 @@ credit-risk-dl/
 Disarankan menggunakan **Python 3.11 / 3.12**:
 
 ```bash
-git clone <URL_REPO_GITHUB>
+git clone https://github.com/XetoND/Tubes-DL-Tim-4-Credit-Risk-Prediction.git
 cd credit-risk-dl
 
 python -m venv .venv
