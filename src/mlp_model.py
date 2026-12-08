@@ -6,6 +6,10 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
+# Cegah RuntimeError pada file watcher Streamlit saat menginspeksi torch.classes.__path__
+if hasattr(torch, "classes"):
+    torch.classes.__path__ = []
+
 
 class CreditMLP(nn.Module):
     """Arsitektur MLP PyTorch (18-64-32-1) yang identik dengan notebooks/03_proposed_mlp.ipynb."""
