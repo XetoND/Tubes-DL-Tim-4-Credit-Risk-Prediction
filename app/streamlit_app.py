@@ -5,7 +5,6 @@ import html
 import io
 import struct
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,8 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from src.config import (
+    BASELINE_FIGURES_DIR,
+    BASELINE_FIGURES_SPEC,
     EDA_FIGURES_DIR,
     EDA_FIGURES_SPEC,
     EVAL_SUMMARY_PATH,
@@ -33,16 +34,17 @@ from src.predictor import (
     CreditRiskPredictor,
     PredictionResult,
     credit_action_for_tier,
+    extract_risk_signals,
     load_evaluation_summary,
 )
 
 st.set_page_config(
-    page_title="Penilaian Risiko Kredit | Tim 4 Deep Learning",
+    page_title="Penilaian Risiko Kredit",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 
-# Palet warna terverifikasi WCAG AA (>= 4.5:1 teks normal, >= 3:1 non-teks) di kedua tema.
+# Seluruh pasangan warna sudah diverifikasi >= 4.5:1 (teks) dan >= 3:1 (non-teks) di kedua tema.
 PALETTES = {
     "Terang": {
         "bg": "#FAF8F4",
@@ -96,6 +98,13 @@ PALETTES = {
     },
 }
 
+MODEL_OPTIONS = ["Model Usulan: MLP PyTorch", "Model Baseline: XGBoost"]
+PRESET_OPTIONS = [
+    "Contoh: Risiko Rendah",
+    "Contoh: Risiko Tinggi",
+    "Nilai Median Data Latih",
+]
+
 
 @st.cache_resource
 def get_predictor() -> CreditRiskPredictor:
@@ -104,7 +113,6 @@ def get_predictor() -> CreditRiskPredictor:
 
 @st.cache_data
 def encode_png_with_dimensions(path_str: str) -> tuple[str, int, int]:
-    """Encode PNG lokal ke data URI dan baca dimensi intrinsik untuk mencegah CLS."""
     raw = Path(path_str).read_bytes()
     width, height = 800, 500
     if len(raw) >= 24 and raw[:8] == b"\x89PNG\r\n\x1a\n":
@@ -113,7 +121,7 @@ def encode_png_with_dimensions(path_str: str) -> tuple[str, int, int]:
     return f"data:image/png;base64,{b64}", int(width), int(height)
 
 
-def inject_editorial_styles(theme_name: str) -> None:
+def inject_styles(theme_name: str) -> None:
     p = PALETTES[theme_name]
     css = f"""
     <style>
@@ -173,13 +181,13 @@ def inject_editorial_styles(theme_name: str) -> None:
     .block-container,
     [data-testid="stMainBlockContainer"] {{
         max-width: 1220px;
-        padding-top: 4.5rem !important;
-        padding-bottom: 3rem !important;
+        padding-top: 4.2rem !important;
+        padding-bottom: 2.5rem !important;
         padding-left: 1.5rem !important;
         padding-right: 1.5rem !important;
     }}
 
-    h1, h2, h3, .ed-title, .ed-section-title {{
+    h1, h2, h3, .ed-title, .ed-decision-title {{
         font-family: var(--font-display) !important;
         color: var(--ink) !important;
         letter-spacing: -0.01em;
@@ -189,18 +197,16 @@ def inject_editorial_styles(theme_name: str) -> None:
         color: var(--ink);
     }}
 
-    /* Inline code chips konsisten di mode terang dan gelap */
     code, .stMarkdown code, .ed-notice code, .ed-empty-desc code {{
         background-color: var(--surface) !important;
         color: var(--accent-text) !important;
         border: 1px solid var(--border) !important;
         border-radius: 3px !important;
-        padding: 0.1rem 0.35rem !important;
+        padding: 0.1rem 0.32rem !important;
         font-family: var(--font-mono) !important;
         font-size: 0.84em !important;
     }}
 
-    /* Ikon tooltip bantuan tetap terbaca jelas di mode gelap */
     [data-testid="stTooltipIcon"] svg,
     [data-testid="stTooltipHoverTarget"] svg {{
         stroke: var(--ink-muted) !important;
@@ -224,39 +230,24 @@ def inject_editorial_styles(theme_name: str) -> None:
         outline-offset: 2px !important;
     }}
 
-    /* Masthead editorial */
-    .ed-masthead {{
+    .ed-topbar {{
         border-bottom: 2px solid var(--ink);
-        padding-bottom: 0.95rem;
-        margin-bottom: 1.15rem;
+        padding-bottom: 0.65rem;
+        margin-bottom: 0.75rem;
     }}
 
     .ed-title {{
-        font-size: clamp(1.6rem, 2.5vw, 2.3rem) !important;
+        font-size: clamp(1.5rem, 2.2vw, 2.0rem) !important;
         font-weight: 600 !important;
         line-height: 1.15 !important;
-        margin: 0 0 0.35rem 0 !important;
+        margin: 0 0 0.2rem 0 !important;
     }}
 
     .ed-subtitle {{
-        font-size: clamp(0.9rem, 1.1vw, 0.98rem) !important;
+        font-size: 0.88rem !important;
         color: var(--ink-muted) !important;
         margin: 0 !important;
-        line-height: 1.45 !important;
-    }}
-
-    .ed-meta-row {{
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.65rem 1.4rem;
-        margin-top: 0.7rem;
-        font-size: 0.85rem;
-        color: var(--ink-muted) !important;
-    }}
-
-    .ed-meta-item strong {{
-        color: var(--ink) !important;
-        font-weight: 600;
+        line-height: 1.4 !important;
     }}
 
     .ed-notice {{
@@ -264,34 +255,29 @@ def inject_editorial_styles(theme_name: str) -> None:
         border: 1px solid var(--border);
         border-left: 3px solid var(--accent-text);
         border-radius: 4px;
-        padding: 0.8rem 1rem;
-        margin-bottom: 1.2rem;
-        font-size: 0.9rem;
-        line-height: 1.55;
+        padding: 0.7rem 0.95rem;
+        margin-bottom: 0.95rem;
+        font-size: 0.88rem;
+        line-height: 1.5;
         color: var(--ink) !important;
     }}
 
-    .ed-notice strong {{
-        color: var(--ink) !important;
-    }}
-
-    /* Navigasi tab underline */
     .stTabs [data-baseweb="tab-list"] {{
-        gap: 0.35rem;
+        gap: 0.3rem;
         border-bottom: 1px solid var(--border);
         background: transparent !important;
         flex-wrap: wrap;
         padding-bottom: 0;
-        margin-bottom: 1.3rem;
+        margin-bottom: 1rem;
     }}
 
     .stTabs [data-baseweb="tab"] {{
         min-height: 44px !important;
-        padding: 0.55rem 0.95rem !important;
+        padding: 0.5rem 0.9rem !important;
         background: transparent !important;
         color: var(--ink-muted) !important;
         font-weight: 600 !important;
-        font-size: 0.92rem !important;
+        font-size: 0.9rem !important;
         border-bottom: 2px solid transparent !important;
         border-radius: 4px 4px 0 0 !important;
         white-space: nowrap;
@@ -313,15 +299,15 @@ def inject_editorial_styles(theme_name: str) -> None:
         display: none !important;
     }}
 
-    /* Tombol primer dan sekunder */
+    /* Streamlit 1.45 memberi kind='primaryFormSubmit' pada tombol submit form */
     .stButton > button,
     .stDownloadButton > button,
     .stFormSubmitButton > button {{
         min-height: 44px !important;
         border-radius: 4px !important;
         font-weight: 600 !important;
-        font-size: 0.91rem !important;
-        padding: 0.55rem 0.95rem !important;
+        font-size: 0.9rem !important;
+        padding: 0.5rem 0.9rem !important;
         transition: background-color 0.12s ease, border-color 0.12s ease;
     }}
 
@@ -385,12 +371,11 @@ def inject_editorial_styles(theme_name: str) -> None:
         border-color: var(--accent-text) !important;
     }}
 
-    /* Input form, stepper >= 44px, selectbox, slider, radio, checkbox, uploader, expander */
     [data-testid="stWidgetLabel"] label,
     [data-testid="stWidgetLabel"] p {{
         color: var(--ink) !important;
         font-weight: 500 !important;
-        font-size: 0.88rem !important;
+        font-size: 0.84rem !important;
     }}
 
     [data-baseweb="input"],
@@ -454,7 +439,7 @@ def inject_editorial_styles(theme_name: str) -> None:
     }}
 
     [data-testid="stRadio"] > div {{
-        gap: 0.75rem;
+        gap: 0.65rem;
     }}
 
     [data-testid="stRadio"] label,
@@ -467,13 +452,14 @@ def inject_editorial_styles(theme_name: str) -> None:
     [data-testid="stRadio"] label p,
     [data-testid="stCheckbox"] label p {{
         color: var(--ink) !important;
+        font-size: 0.86rem !important;
     }}
 
     [data-testid="stFileUploaderDropzone"] {{
         background-color: var(--surface) !important;
         border: 1px dashed var(--border-strong) !important;
         border-radius: 4px !important;
-        padding: 1rem !important;
+        padding: 0.9rem !important;
     }}
 
     [data-testid="stFileUploaderDropzone"] span,
@@ -499,6 +485,7 @@ def inject_editorial_styles(theme_name: str) -> None:
     [data-testid="stExpander"] summary p {{
         color: var(--ink) !important;
         font-weight: 600 !important;
+        font-size: 0.88rem !important;
         min-height: 44px;
     }}
 
@@ -509,6 +496,7 @@ def inject_editorial_styles(theme_name: str) -> None:
 
     [data-testid="stCaptionContainer"] p {{
         color: var(--ink-muted) !important;
+        font-size: 0.83rem !important;
     }}
 
     [data-testid="stSliderThumbValue"] {{
@@ -522,14 +510,13 @@ def inject_editorial_styles(theme_name: str) -> None:
         color: var(--ink-muted) !important;
     }}
 
-    /* Komponen memo keputusan risiko */
-    .ed-section-label {{
-        font-size: 0.78rem;
-        font-weight: 700;
+    .ed-group-label {{
+        font-size: 0.75rem !important;
+        font-weight: 700 !important;
         color: var(--ink-muted) !important;
         border-bottom: 1px solid var(--border);
-        padding-bottom: 0.35rem;
-        margin: 1rem 0 0.75rem 0;
+        padding-bottom: 0.25rem;
+        margin: 0.65rem 0 0.55rem 0 !important;
         text-transform: uppercase;
         letter-spacing: 0.04em;
     }}
@@ -539,9 +526,9 @@ def inject_editorial_styles(theme_name: str) -> None:
         border: 1px solid var(--border);
         border-top: 3px solid var(--accent-text);
         border-radius: 4px;
-        padding: 1.3rem 1.35rem;
+        padding: 1.2rem 1.25rem;
         box-shadow: var(--shadow);
-        margin-bottom: 1.15rem;
+        margin-bottom: 1rem;
     }}
 
     .ed-verdict-card.tier-low {{ border-top-color: var(--low-bd); }}
@@ -554,31 +541,45 @@ def inject_editorial_styles(theme_name: str) -> None:
         align-items: flex-start;
         gap: 0.75rem;
         flex-wrap: wrap;
-        margin-bottom: 0.8rem;
+        margin-bottom: 0.6rem;
     }}
 
-    .ed-kicker {{
-        font-size: 0.82rem !important;
+    .ed-decision-title {{
+        font-size: clamp(1.2rem, 1.8vw, 1.45rem) !important;
         font-weight: 600 !important;
-        color: var(--ink-muted) !important;
-        margin: 0 0 0.25rem 0 !important;
+        line-height: 1.2 !important;
+        margin: 0 !important;
+    }}
+
+    .ed-prob-row {{
+        display: flex;
+        align-items: baseline;
+        gap: 0.85rem;
+        flex-wrap: wrap;
+        margin: 0.35rem 0 0.55rem 0;
     }}
 
     .ed-prob-value {{
         font-family: var(--font-mono) !important;
         font-variant-numeric: tabular-nums !important;
-        font-size: clamp(2.15rem, 3.6vw, 3.0rem) !important;
+        font-size: clamp(2.15rem, 3.4vw, 2.85rem) !important;
         font-weight: 600 !important;
         line-height: 1.05 !important;
         color: var(--ink) !important;
         margin: 0 !important;
     }}
 
+    .ed-prob-meta {{
+        font-size: 0.82rem !important;
+        color: var(--ink-muted) !important;
+        margin: 0 !important;
+    }}
+
     .ed-tier-tag {{
         display: inline-block;
-        padding: 0.28rem 0.58rem;
+        padding: 0.25rem 0.55rem;
         border-radius: 3px;
-        font-size: 0.8rem;
+        font-size: 0.78rem;
         font-weight: 700;
         border: 1px solid currentColor;
         line-height: 1.2;
@@ -591,10 +592,10 @@ def inject_editorial_styles(theme_name: str) -> None:
 
     .ed-bar-wrap {{
         position: relative;
-        height: 12px;
+        height: 11px;
         background: var(--bar-track);
         border-radius: 2px;
-        margin: 0.85rem 0 0.45rem 0;
+        margin: 0.5rem 0 0.4rem 0;
         overflow: visible;
     }}
 
@@ -619,88 +620,121 @@ def inject_editorial_styles(theme_name: str) -> None:
         display: flex;
         justify-content: space-between;
         font-family: var(--font-mono);
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         color: var(--ink-muted) !important;
-        margin-bottom: 0.95rem;
-    }}
-
-    .ed-action-box {{
-        background: var(--surface-alt);
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        padding: 0.85rem 1rem;
-    }}
-
-    .ed-action-title {{
-        font-weight: 700 !important;
-        font-size: 0.95rem !important;
-        color: var(--ink) !important;
-        margin: 0 0 0.25rem 0 !important;
+        margin-bottom: 0.85rem;
     }}
 
     .ed-action-desc {{
-        font-size: 0.88rem !important;
+        font-size: 0.86rem !important;
         color: var(--ink-muted) !important;
-        margin: 0 !important;
+        margin: 0 0 0.85rem 0 !important;
         line-height: 1.48 !important;
     }}
+
+    .ed-signal-box {{
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 0.75rem 0.9rem;
+    }}
+
+    .ed-signal-heading {{
+        font-size: 0.76rem !important;
+        font-weight: 700 !important;
+        color: var(--ink-muted) !important;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin: 0 0 0.5rem 0 !important;
+    }}
+
+    .ed-signal-list {{
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.42rem;
+    }}
+
+    .ed-signal-item {{
+        display: flex;
+        align-items: flex-start;
+        gap: 0.5rem;
+        font-size: 0.84rem;
+        line-height: 1.42;
+        color: var(--ink) !important;
+    }}
+
+    .ed-signal-pill {{
+        flex-shrink: 0;
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 0.1rem 0.38rem;
+        border-radius: 2px;
+        border: 1px solid currentColor;
+        margin-top: 0.08rem;
+    }}
+
+    .ed-signal-pill.sig-low {{ color: var(--low-fg) !important; background: var(--low-bg); border-color: var(--low-bd); }}
+    .ed-signal-pill.sig-med {{ color: var(--med-fg) !important; background: var(--med-bg); border-color: var(--med-bd); }}
+    .ed-signal-pill.sig-high {{ color: var(--high-fg) !important; background: var(--high-bg); border-color: var(--high-bd); }}
 
     .ed-empty-panel {{
         background: var(--surface);
         border: 1px dashed var(--border-strong);
         border-radius: 4px;
-        padding: 1.45rem 1.35rem;
-        margin: 0.75rem 0 1.2rem 0;
+        padding: 1.3rem 1.25rem;
+        margin: 0.65rem 0 1.1rem 0;
     }}
 
     .ed-empty-title {{
         font-family: var(--font-display) !important;
-        font-size: 1.22rem !important;
+        font-size: 1.15rem !important;
         font-weight: 600 !important;
         color: var(--ink) !important;
-        margin: 0 0 0.4rem 0 !important;
+        margin: 0 0 0.35rem 0 !important;
     }}
 
     .ed-empty-desc {{
-        font-size: 0.91rem !important;
+        font-size: 0.89rem !important;
         color: var(--ink-muted) !important;
         margin: 0 !important;
-        line-height: 1.5 !important;
+        line-height: 1.48 !important;
     }}
 
-    /* Baris metrik ringkasan */
     .ed-kpi-strip {{
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 0.75rem;
-        margin: 0.75rem 0 1.25rem 0;
+        gap: 0.7rem;
+        margin: 0.6rem 0 1.1rem 0;
     }}
 
     .ed-kpi-cell {{
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 4px;
-        padding: 0.85rem 0.95rem;
+        padding: 0.75rem 0.9rem;
         min-width: 0;
     }}
 
     .ed-kpi-label {{
-        font-size: 0.8rem !important;
+        font-size: 0.78rem !important;
         color: var(--ink-muted) !important;
-        margin: 0 0 0.25rem 0 !important;
+        margin: 0 0 0.22rem 0 !important;
     }}
 
     .ed-kpi-val {{
         font-family: var(--font-mono) !important;
         font-variant-numeric: tabular-nums !important;
-        font-size: 1.28rem !important;
+        font-size: 1.18rem !important;
         font-weight: 600 !important;
         color: var(--ink) !important;
         margin: 0 !important;
         overflow-wrap: anywhere;
     }}
 
-    /* Tabel HTML semantik responsif */
     .ed-table-wrap {{
         width: 100%;
         max-width: 100%;
@@ -708,13 +742,13 @@ def inject_editorial_styles(theme_name: str) -> None:
         border: 1px solid var(--border);
         border-radius: 4px;
         background: var(--surface);
-        margin: 0.45rem 0 1.1rem 0;
+        margin: 0.4rem 0 0.95rem 0;
     }}
 
     .ed-table {{
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.83rem;
+        font-size: 0.82rem;
         text-align: left;
     }}
 
@@ -722,14 +756,14 @@ def inject_editorial_styles(theme_name: str) -> None:
         background: var(--surface-alt);
         color: var(--ink) !important;
         font-weight: 600;
-        padding: 0.55rem 0.6rem;
+        padding: 0.5rem 0.58rem;
         border-bottom: 1px solid var(--border);
         white-space: nowrap;
     }}
 
     .ed-table td {{
         color: var(--ink) !important;
-        padding: 0.52rem 0.6rem;
+        padding: 0.48rem 0.58rem;
         border-bottom: 1px solid var(--border);
         vertical-align: top;
         word-break: break-word;
@@ -746,12 +780,11 @@ def inject_editorial_styles(theme_name: str) -> None:
         white-space: nowrap;
     }}
 
-    /* Diagram alur arsitektur */
     .ed-pipeline {{
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 0.85rem;
-        margin: 0.75rem 0 1.35rem 0;
+        gap: 0.8rem;
+        margin: 0.65rem 0 1.25rem 0;
     }}
 
     .ed-stage {{
@@ -759,54 +792,53 @@ def inject_editorial_styles(theme_name: str) -> None:
         border: 1px solid var(--border);
         border-top: 2px solid var(--accent-text);
         border-radius: 4px;
-        padding: 0.95rem 1rem;
+        padding: 0.9rem 0.95rem;
         min-width: 0;
     }}
 
     .ed-stage-num {{
         font-family: var(--font-mono) !important;
-        font-size: 0.78rem !important;
+        font-size: 0.76rem !important;
         font-weight: 600 !important;
         color: var(--accent-text) !important;
-        margin: 0 0 0.3rem 0 !important;
+        margin: 0 0 0.25rem 0 !important;
     }}
 
     .ed-stage-title {{
         font-weight: 700 !important;
-        font-size: 0.95rem !important;
+        font-size: 0.92rem !important;
         color: var(--ink) !important;
-        margin: 0 0 0.35rem 0 !important;
+        margin: 0 0 0.3rem 0 !important;
     }}
 
     .ed-stage-body {{
-        font-size: 0.84rem !important;
+        font-size: 0.83rem !important;
         color: var(--ink-muted) !important;
         line-height: 1.45 !important;
         margin: 0 !important;
     }}
 
-    /* Grafik batang distribusi portofolio */
     .ed-dist-list {{
         display: flex;
         flex-direction: column;
-        gap: 0.65rem;
+        gap: 0.6rem;
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 4px;
-        padding: 1rem 1.1rem;
-        margin: 0.5rem 0 1.25rem 0;
+        padding: 0.9rem 1rem;
+        margin: 0.45rem 0 1.1rem 0;
     }}
 
     .ed-dist-row {{
         display: grid;
-        grid-template-columns: 120px 1fr 95px;
+        grid-template-columns: 115px 1fr 95px;
         align-items: center;
-        gap: 0.75rem;
-        font-size: 0.86rem;
+        gap: 0.7rem;
+        font-size: 0.85rem;
     }}
 
     .ed-dist-track {{
-        height: 14px;
+        height: 13px;
         background: var(--bar-track);
         border-radius: 2px;
         overflow: hidden;
@@ -816,20 +848,19 @@ def inject_editorial_styles(theme_name: str) -> None:
         height: 100%;
     }}
 
-    /* Kartu figur EDA dengan gambar berdimensi eksplisit dan alt deskriptif */
     .ed-fig-card {{
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 4px;
-        padding: 0.9rem 1rem;
-        margin: 0 0 1rem 0;
+        padding: 0.85rem 0.95rem;
+        margin: 0 0 0.95rem 0;
     }}
 
     .ed-fig-title {{
-        font-weight: 600;
-        font-size: 0.92rem;
+        font-weight: 600 !important;
+        font-size: 0.9rem !important;
         color: var(--ink) !important;
-        margin: 0 0 0.5rem 0;
+        margin: 0 0 0.45rem 0 !important;
     }}
 
     .ed-fig-img {{
@@ -841,22 +872,22 @@ def inject_editorial_styles(theme_name: str) -> None:
     }}
 
     .ed-fig-caption {{
-        font-size: 0.83rem;
+        font-size: 0.82rem !important;
         color: var(--ink-muted) !important;
-        margin: 0.5rem 0 0 0;
-        line-height: 1.45;
+        margin: 0.45rem 0 0 0 !important;
+        line-height: 1.44 !important;
     }}
 
-    /* Breakpoint menengah (tablet dan laptop sempit: susun kolom bertingkat agar tabel tidak terpotong) */
+    /* Susun kolom bertingkat pada tablet agar tabel di kolom kanan tidak terpotong */
     @media (max-width: 960px) {{
         .ed-pipeline {{
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }}
         .block-container,
         [data-testid="stMainBlockContainer"] {{
-            padding-top: 4.35rem !important;
-            padding-left: 1.1rem !important;
-            padding-right: 1.1rem !important;
+            padding-top: 4.2rem !important;
+            padding-left: 1.05rem !important;
+            padding-right: 1.05rem !important;
         }}
         [data-testid="stHorizontalBlock"] {{
             flex-wrap: wrap !important;
@@ -867,11 +898,10 @@ def inject_editorial_styles(theme_name: str) -> None:
         }}
     }}
 
-    /* Breakpoint sempit (ponsel) */
     @media (max-width: 640px) {{
         .block-container,
         [data-testid="stMainBlockContainer"] {{
-            padding-top: 4.25rem !important;
+            padding-top: 4.15rem !important;
             padding-left: 0.8rem !important;
             padding-right: 0.8rem !important;
         }}
@@ -879,16 +909,16 @@ def inject_editorial_styles(theme_name: str) -> None:
             grid-template-columns: 1fr;
         }}
         .ed-dist-row {{
-            grid-template-columns: 92px 1fr 78px;
+            grid-template-columns: 90px 1fr 78px;
             gap: 0.5rem;
-            font-size: 0.82rem;
+            font-size: 0.81rem;
         }}
         .ed-verdict-card {{
-            padding: 1rem;
+            padding: 0.95rem;
         }}
         .stTabs [data-baseweb="tab"] {{
-            padding: 0.5rem 0.65rem !important;
-            font-size: 0.84rem !important;
+            padding: 0.48rem 0.65rem !important;
+            font-size: 0.83rem !important;
         }}
     }}
 
@@ -911,42 +941,8 @@ def tier_css_class(tier: str) -> str:
     return "tier-high"
 
 
-MODEL_OPTIONS = ["Model Usulan: MLP PyTorch", "Model Baseline: XGBoost"]
-
-
-def init_form_state(predictor: CreditRiskPredictor) -> None:
-    if "theme_mode" not in st.session_state:
-        st.session_state["theme_mode"] = "Terang"
-    if "form_initialized" not in st.session_state:
-        defaults = SAMPLE_PROFILES["Nasabah Risiko Rendah (Contoh)"]
-        for col in RAW_FEATURE_COLS:
-            spec = FEATURE_UI_SPEC[col]
-            val = defaults[col]
-            st.session_state[f"inp_{col}"] = int(val) if spec["dtype"] == "int" else float(val)
-        st.session_state["inp_income_missing"] = False
-        st.session_state["inp_dependents_missing"] = False
-        st.session_state["form_initialized"] = True
-        st.session_state["single_eval_done"] = True
-    if st.session_state.get("single_model_slot") not in MODEL_OPTIONS:
-        st.session_state["single_model_slot"] = MODEL_OPTIONS[0]
-    if "single_threshold" not in st.session_state:
-        slot = "proposed" if "MLP" in st.session_state["single_model_slot"] else "baseline"
-        st.session_state["single_threshold"] = round(predictor.default_threshold(slot), 2)
-    if "batch_df_raw" not in st.session_state:
-        st.session_state["batch_df_raw"] = None
-        st.session_state["batch_source_label"] = ""
-    if "integrity_report" not in st.session_state:
-        st.session_state["integrity_report"] = None
-
-
-def sync_threshold_for_select(select_key: str, threshold_key: str, predictor: CreditRiskPredictor) -> None:
-    label = str(st.session_state.get(select_key, ""))
-    slot = "proposed" if "MLP" in label else "baseline"
-    st.session_state[threshold_key] = round(predictor.default_threshold(slot), 2)
-
-
 def apply_profile_to_state(profile: dict[str, Any]) -> None:
-    """Isi session_state dengan tipe primitif Python (bool/int/float) agar aman di Streamlit protobuf."""
+    """Konversi ke tipe primitif Python (bool/int/float) agar kompatibel dengan protobuf Streamlit."""
     for col in RAW_FEATURE_COLS:
         val = profile.get(col)
         spec = FEATURE_UI_SPEC[col]
@@ -961,7 +957,43 @@ def apply_profile_to_state(profile: dict[str, Any]) -> None:
             st.session_state[f"inp_{col}"] = int(round(float(val)))
         else:
             st.session_state[f"inp_{col}"] = float(val)
-    st.session_state["single_eval_done"] = True
+
+
+def handle_preset_change(predictor: CreditRiskPredictor) -> None:
+    choice = st.session_state.get("single_preset_select")
+    if choice == "Contoh: Risiko Rendah":
+        apply_profile_to_state(SAMPLE_PROFILES["Nasabah Risiko Rendah (Contoh)"])
+    elif choice == "Contoh: Risiko Tinggi":
+        apply_profile_to_state(SAMPLE_PROFILES["Nasabah Risiko Tinggi (Contoh)"])
+    elif choice == "Nilai Median Data Latih":
+        meds = {c: float(predictor.preprocessor.medians[c]) for c in RAW_FEATURE_COLS}
+        apply_profile_to_state(meds)
+
+
+def sync_threshold_for_select(select_key: str, threshold_key: str, predictor: CreditRiskPredictor) -> None:
+    label = str(st.session_state.get(select_key, ""))
+    slot = "proposed" if "MLP" in label else "baseline"
+    st.session_state[threshold_key] = round(predictor.default_threshold(slot), 2)
+
+
+def init_form_state(predictor: CreditRiskPredictor) -> None:
+    if "theme_mode" not in st.session_state:
+        st.session_state["theme_mode"] = "Terang"
+    if "form_initialized" not in st.session_state:
+        apply_profile_to_state(SAMPLE_PROFILES["Nasabah Risiko Rendah (Contoh)"])
+        st.session_state["form_initialized"] = True
+    if st.session_state.get("single_model_slot") not in MODEL_OPTIONS:
+        st.session_state["single_model_slot"] = MODEL_OPTIONS[0]
+    if st.session_state.get("single_preset_select") not in PRESET_OPTIONS:
+        st.session_state["single_preset_select"] = PRESET_OPTIONS[0]
+    if "single_threshold" not in st.session_state:
+        slot = "proposed" if "MLP" in st.session_state["single_model_slot"] else "baseline"
+        st.session_state["single_threshold"] = round(predictor.default_threshold(slot), 2)
+    if "batch_df_raw" not in st.session_state:
+        st.session_state["batch_df_raw"] = None
+        st.session_state["batch_source_label"] = ""
+    if "integrity_report" not in st.session_state:
+        st.session_state["integrity_report"] = None
 
 
 def render_html_table(headers: list[str], rows: list[list[str]], numeric_cols: set[int] | None = None) -> str:
@@ -987,38 +1019,27 @@ def render_html_table(headers: list[str], rows: list[list[str]], numeric_cols: s
     )
 
 
-def render_masthead(predictor: CreditRiskPredictor) -> None:
+def render_topbar(predictor: CreditRiskPredictor) -> None:
     status = predictor.available_models()
-    top_left, top_right = st.columns([3.4, 1.2], vertical_alignment="bottom")
+    top_left, top_right = st.columns([3.8, 1.1], vertical_alignment="bottom")
 
     with top_right:
         chosen_theme = st.radio(
-            "Tema tampilan",
+            "Tema",
             options=["Terang", "Gelap"],
             horizontal=True,
             key="theme_mode",
         )
-        inject_editorial_styles(chosen_theme)
+        inject_styles(chosen_theme)
 
     with top_left:
-        ready_count = int(status["baseline"]["ready"]) + int(status["proposed"]["ready"])
-        model_label = (
-            "Model final aktif (Baseline dan MLP)"
-            if ready_count == 2
-            else "Mode Demo (menunggu file model)"
-        )
         st.markdown(
-            f"""
-            <div class="ed-masthead">
-                <h1 class="ed-title">Penilaian Risiko Gagal Bayar Kredit</h1>
+            """
+            <div class="ed-topbar">
+                <h1 class="ed-title">Penilaian Risiko Kredit</h1>
                 <p class="ed-subtitle">
-                    Prototipe sistem deteksi dini tunggakan 90 hari atau lebih dalam 2 tahun ke depan berbasis dataset Give Me Some Credit.
+                    Deteksi dini risiko tunggakan 90 hari atau lebih dalam 2 tahun ke depan.
                 </p>
-                <div class="ed-meta-row">
-                    <span class="ed-meta-item"><strong>Preprocessor:</strong> Aktif (18 fitur terverifikasi)</span>
-                    <span class="ed-meta-item"><strong>Status Model:</strong> {html.escape(model_label)}</span>
-                    <span class="ed-meta-item"><strong>Kelompok:</strong> Tim 4 Deep Learning</span>
-                </div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1028,10 +1049,8 @@ def render_masthead(predictor: CreditRiskPredictor) -> None:
         st.markdown(
             """
             <div class="ed-notice">
-                <strong>Catatan Status Prototipe:</strong> Pipeline <code>models/preprocessor.joblib</code> (18 fitur) sudah aktif dan teruji nol
-                <em>training-serving skew</em>. File model final baseline (<code>models/xgb_baseline.json</code>) dan model usulan
-                (<code>models/mlp_model.pt</code>) belum tersedia di folder <code>models/</code>, sehingga probabilitas di bawah masih
-                menggunakan skor <strong>Mode Demo</strong> dan akan otomatis beralih begitu file model dimasukkan.
+                <strong>Mode Demo Aktif:</strong> File model final (<code>models/xgb_baseline.json</code> atau
+                <code>models/mlp_model.pt</code>) belum lengkap, sehingga prediksi menggunakan skor simulasi sementara.
             </div>
             """,
             unsafe_allow_html=True,
@@ -1062,99 +1081,73 @@ def collect_single_input_dict() -> dict[str, Any]:
 
 
 def render_tab_single(predictor: CreditRiskPredictor) -> None:
-    st.markdown("#### Profil Peminjam dan Simulasi Keputusan")
-
-    meds = {c: float(predictor.preprocessor.medians[c]) for c in RAW_FEATURE_COLS}
-    preset_c1, preset_c2, preset_c3 = st.columns(3)
-    with preset_c1:
-        st.button(
-            "Muat Contoh Risiko Rendah",
-            use_container_width=True,
-            key="btn_preset_low",
-            on_click=apply_profile_to_state,
-            args=(SAMPLE_PROFILES["Nasabah Risiko Rendah (Contoh)"],),
-        )
-    with preset_c2:
-        st.button(
-            "Muat Contoh Risiko Tinggi",
-            use_container_width=True,
-            key="btn_preset_high",
-            on_click=apply_profile_to_state,
-            args=(SAMPLE_PROFILES["Nasabah Risiko Tinggi (Contoh)"],),
-        )
-    with preset_c3:
-        st.button(
-            "Reset ke Nilai Median Train",
-            use_container_width=True,
-            key="btn_preset_med",
-            on_click=apply_profile_to_state,
-            args=(meds,),
-        )
-
-    col_left, col_right = st.columns([1.15, 1.0], gap="large")
+    col_left, col_right = st.columns([1.2, 1.0], gap="large")
 
     with col_left:
-        slot_label = st.selectbox(
-            "Model utama yang ditampilkan",
-            options=MODEL_OPTIONS,
-            key="single_model_slot",
-            on_change=sync_threshold_for_select,
-            args=("single_model_slot", "single_threshold", predictor),
-        )
-        primary_slot = "proposed" if "MLP" in slot_label else "baseline"
+        ctl_model, ctl_preset = st.columns([1.15, 1.0])
+        with ctl_model:
+            slot_label = st.selectbox(
+                "Model aktif",
+                options=MODEL_OPTIONS,
+                key="single_model_slot",
+                on_change=sync_threshold_for_select,
+                args=("single_model_slot", "single_threshold", predictor),
+            )
+            primary_slot = "proposed" if "MLP" in slot_label else "baseline"
+        with ctl_preset:
+            st.selectbox(
+                "Isi cepat profil nasabah",
+                options=PRESET_OPTIONS,
+                key="single_preset_select",
+                on_change=handle_preset_change,
+                args=(predictor,),
+            )
+
         cal_thr = predictor.default_threshold(primary_slot)
         if "single_threshold" not in st.session_state:
             st.session_state["single_threshold"] = round(cal_thr, 2)
 
-        threshold = st.slider(
-            "Ambang keputusan gagal bayar (threshold)",
-            min_value=0.10,
-            max_value=0.95,
-            step=0.01,
-            key="single_threshold",
-            help=(
-                f"Ambang optimal F1 dari validation set untuk model ini: {cal_thr:.2f}. "
-                "Nasabah dengan probabilitas >= ambang diklasifikasikan berisiko gagal bayar."
-            ),
-        )
-        if primary_slot == "proposed":
-            st.caption(
-                f"Kalibrasi validation set MLP PyTorch: ambang optimal = {cal_thr:.2f} (pelatihan memakai pos_weight = 13,9)."
+        with st.expander(f"Kalibrasi Ambang Keputusan (Aktif: {st.session_state['single_threshold']:.2f})", expanded=False):
+            threshold = st.slider(
+                "Ambang klasifikasi gagal bayar (threshold)",
+                min_value=0.10,
+                max_value=0.95,
+                step=0.01,
+                key="single_threshold",
+                help=f"Ambang optimal F1 pada validation set: {cal_thr:.2f}.",
             )
-        else:
-            st.caption(
-                f"Kalibrasi validation set XGBoost: ambang optimal = {cal_thr:.2f} (pelatihan memakai scale_pos_weight = 3,73)."
-            )
+            if primary_slot == "proposed":
+                st.caption(f"Ambang kalibrasi MLP PyTorch = {cal_thr:.2f} (pelatihan memakai pos_weight = 13,9).")
+            else:
+                st.caption(f"Ambang kalibrasi XGBoost = {cal_thr:.2f} (pelatihan memakai scale_pos_weight = 3,73).")
 
         with st.form("single_scoring_form", clear_on_submit=False):
-            st.markdown('<div class="ed-section-label">1. Profil Demografi dan Pendapatan</div>', unsafe_allow_html=True)
-            r1_a, r1_b = st.columns(2)
+            st.markdown('<div class="ed-group-label">1. Profil &amp; Pendapatan</div>', unsafe_allow_html=True)
+            r1_a, r1_b, r1_c = st.columns(3)
             with r1_a:
                 spec_age = FEATURE_UI_SPEC["age"]
                 st.number_input(
-                    spec_age["label"],
+                    "Usia (tahun)",
                     min_value=spec_age["min"],
                     max_value=spec_age["max"],
-                    step=spec_age["step"],
+                    step=1,
                     help=spec_age["help"],
                     key="inp_age",
                 )
             with r1_b:
                 spec_dep = FEATURE_UI_SPEC["dependents"]
                 st.number_input(
-                    spec_dep["label"],
+                    "Tanggungan",
                     min_value=spec_dep["min"],
                     max_value=spec_dep["max"],
-                    step=spec_dep["step"],
+                    step=1,
                     help=spec_dep["help"],
                     key="inp_dependents",
                 )
-
-            r2_a, r2_b = st.columns([1.3, 1.0])
-            with r2_a:
+            with r1_c:
                 spec_inc = FEATURE_UI_SPEC["monthly_income"]
                 st.number_input(
-                    spec_inc["label"],
+                    "Pendapatan/bln (USD)",
                     min_value=spec_inc["min"],
                     max_value=spec_inc["max"],
                     step=spec_inc["step"],
@@ -1162,24 +1155,27 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     help=spec_inc["help"],
                     key="inp_monthly_income",
                 )
-            with r2_b:
+
+            m_a, m_b = st.columns(2)
+            with m_a:
                 st.checkbox(
-                    "Pendapatan tidak dicantumkan (missing)",
+                    "Pendapatan tidak dicantumkan",
                     key="inp_income_missing",
-                    help="Mengaktifkan flag income_missing = 1 dan imputasi median train (5.400 USD).",
+                    help="Mengaktifkan imputasi median train (5.400 USD) dan penanda income_missing.",
                 )
+            with m_b:
                 st.checkbox(
-                    "Jumlah tanggungan tidak dicantumkan",
+                    "Tanggungan tidak dicantumkan",
                     key="inp_dependents_missing",
-                    help="Mengaktifkan flag dependents_missing = 1 dan imputasi median train (0).",
+                    help="Mengaktifkan imputasi median train (0) dan penanda dependents_missing.",
                 )
 
-            st.markdown('<div class="ed-section-label">2. Pemanfaatan Limit dan Struktur Utang</div>', unsafe_allow_html=True)
-            r3_a, r3_b = st.columns(2)
-            with r3_a:
+            st.markdown('<div class="ed-group-label">2. Pemanfaatan Limit &amp; Utang</div>', unsafe_allow_html=True)
+            r2_a, r2_b = st.columns(2)
+            with r2_a:
                 spec_u = FEATURE_UI_SPEC["utilization"]
                 st.number_input(
-                    spec_u["label"],
+                    "Pemakaian limit (rasio)",
                     min_value=spec_u["min"],
                     max_value=spec_u["max"],
                     step=spec_u["step"],
@@ -1187,10 +1183,10 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     help=spec_u["help"],
                     key="inp_utilization",
                 )
-            with r3_b:
+            with r2_b:
                 spec_d = FEATURE_UI_SPEC["debt_ratio"]
                 st.number_input(
-                    spec_d["label"],
+                    "Rasio utang (Debt Ratio)",
                     min_value=spec_d["min"],
                     max_value=spec_d["max"],
                     step=spec_d["step"],
@@ -1199,31 +1195,31 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     key="inp_debt_ratio",
                 )
 
-            r4_a, r4_b = st.columns(2)
-            with r4_a:
+            r3_a, r3_b = st.columns(2)
+            with r3_a:
                 spec_oc = FEATURE_UI_SPEC["open_credit_lines"]
                 st.number_input(
-                    spec_oc["label"],
+                    "Jumlah kredit aktif",
                     min_value=spec_oc["min"],
                     max_value=spec_oc["max"],
-                    step=spec_oc["step"],
+                    step=1,
                     help=spec_oc["help"],
                     key="inp_open_credit_lines",
                 )
-            with r4_b:
+            with r3_b:
                 spec_re = FEATURE_UI_SPEC["real_estate_loans"]
                 st.number_input(
-                    spec_re["label"],
+                    "Pinjaman properti / KPR",
                     min_value=spec_re["min"],
                     max_value=spec_re["max"],
-                    step=spec_re["step"],
+                    step=1,
                     help=spec_re["help"],
                     key="inp_real_estate_loans",
                 )
 
-            st.markdown('<div class="ed-section-label">3. Riwayat Keterlambatan (2 Tahun Terakhir)</div>', unsafe_allow_html=True)
-            r5_a, r5_b, r5_c = st.columns(3)
-            with r5_a:
+            st.markdown('<div class="ed-group-label">3. Riwayat Keterlambatan (2 Tahun)</div>', unsafe_allow_html=True)
+            r4_a, r4_b, r4_c = st.columns(3)
+            with r4_a:
                 spec_l1 = FEATURE_UI_SPEC["late_30_59"]
                 st.number_input(
                     "Telat 30-59 hari",
@@ -1233,7 +1229,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     help=spec_l1["help"],
                     key="inp_late_30_59",
                 )
-            with r5_b:
+            with r4_b:
                 spec_l2 = FEATURE_UI_SPEC["late_60_89"]
                 st.number_input(
                     "Telat 60-89 hari",
@@ -1243,7 +1239,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     help=spec_l2["help"],
                     key="inp_late_60_89",
                 )
-            with r5_c:
+            with r4_c:
                 spec_l3 = FEATURE_UI_SPEC["late_90"]
                 st.number_input(
                     "Telat >= 90 hari",
@@ -1254,13 +1250,11 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     key="inp_late_90",
                 )
 
-            submitted = st.form_submit_button(
+            st.form_submit_button(
                 "Hitung Skor Risiko",
                 type="primary",
                 use_container_width=True,
             )
-            if submitted:
-                st.session_state["single_eval_done"] = True
 
     with col_right:
         raw_record = collect_single_input_dict()
@@ -1269,7 +1263,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
             st.error("Usia peminjam harus minimal 18 tahun sebelum penilaian risiko dapat dijalankan.")
             return
 
-        with st.spinner("Menjalankan preprocessing 18 fitur dan menghitung probabilitas risiko..."):
+        with st.spinner("Menghitung probabilitas risiko gagal bayar..."):
             try:
                 thr_proposed = threshold if primary_slot == "proposed" else predictor.default_threshold("proposed")
                 thr_baseline = threshold if primary_slot == "baseline" else predictor.default_threshold("baseline")
@@ -1285,7 +1279,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
             except Exception as exc:
                 st.error(
                     f"Gagal menjalankan inferensi pada input ini: {exc}. "
-                    "Periksa kembali seluruh kolom angka lalu tekan Hitung Skor Risiko."
+                    "Periksa kembali kolom angka lalu tekan Hitung Skor Risiko."
                 )
                 return
 
@@ -1293,21 +1287,33 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
         tier = primary.risk_tiers[0]
         t_cls = tier_css_class(tier)
         action_title, action_desc = credit_action_for_tier(tier)
-        binary_verdict = "Berisiko Gagal Bayar (Kelas 1)" if int(primary.labels[0]) == 1 else "Aman (Kelas 0)"
         bar_pct = min(max(prob * 100.0, 1.5), 100.0)
         th_pct = min(max(threshold * 100.0, 0.0), 100.0)
+
+        sig_labels = {"high": "Tinggi", "med": "Waspada", "low": "Aman"}
+        signals = extract_risk_signals(raw_record, predictor.preprocessor.medians)
+        sig_items_html = "".join(
+            f'<li class="ed-signal-item">'
+            f'<span class="ed-signal-pill sig-{lvl}">{sig_labels[lvl]}</span>'
+            f'<span>{html.escape(text)}</span>'
+            f"</li>"
+            for lvl, text in signals
+        )
 
         st.markdown(
             f"""
             <div class="ed-verdict-card {t_cls}">
                 <div class="ed-verdict-head">
-                    <div>
-                        <p class="ed-kicker">Probabilitas Gagal Bayar (2 Tahun)</p>
-                        <p class="ed-prob-value">{prob * 100:.1f}%</p>
-                    </div>
+                    <h2 class="ed-decision-title">{html.escape(action_title)}</h2>
                     <span class="ed-tier-tag {t_cls}">Risiko {html.escape(tier)}</span>
                 </div>
-                <div class="ed-bar-wrap" role="img" aria-label="Skor probabilitas gagal bayar {prob * 100:.1f} persen">
+                <div class="ed-prob-row">
+                    <p class="ed-prob-value">{prob * 100:.1f}%</p>
+                    <p class="ed-prob-meta">
+                        Probabilitas gagal bayar 2 tahun &middot; {html.escape(primary.model_name)} &middot; {primary.inference_ms:.1f} ms
+                    </p>
+                </div>
+                <div class="ed-bar-wrap" role="img" aria-label="Probabilitas gagal bayar {prob * 100:.1f} persen">
                     <div class="ed-bar-fill {t_cls}" style="width: {bar_pct:.1f}%;"></div>
                     <div class="ed-bar-threshold" style="left: {th_pct:.1f}%;"></div>
                 </div>
@@ -1316,21 +1322,17 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     <span>Ambang {threshold * 100:.0f}%</span>
                     <span>100%</span>
                 </div>
-                <div class="ed-action-box">
-                    <p class="ed-action-title">{html.escape(action_title)}</p>
-                    <p class="ed-action-desc">{html.escape(action_desc)}</p>
-                </div>
-                <div class="ed-meta-row" style="margin-top: 0.85rem;">
-                    <span class="ed-meta-item"><strong>Klasifikasi:</strong> {html.escape(binary_verdict)}</span>
-                    <span class="ed-meta-item"><strong>Model:</strong> {html.escape(primary.model_name)}</span>
-                    <span class="ed-meta-item"><strong>Inferensi:</strong> {primary.inference_ms:.2f} ms</span>
+                <p class="ed-action-desc">{html.escape(action_desc)}</p>
+                <div class="ed-signal-box">
+                    <p class="ed-signal-heading">Sinyal Risiko Utama dari Profil Input</p>
+                    <ul class="ed-signal-list">{sig_items_html}</ul>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        st.markdown("##### Perbandingan Output Baseline vs Model Usulan")
+        st.markdown("##### Perbandingan Baseline vs Model Usulan")
         cmp_rows = [
             [
                 "Baseline (Mode Demo)" if res_baseline.is_demo else "XGBoost (Baseline)",
@@ -1356,18 +1358,13 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
             unsafe_allow_html=True,
         )
 
-        with st.expander("Rincian 18 Fitur Hasil Preprocessing (Unscaled dan Scaled)"):
-            feat_rows = []
-            for col in predictor.preprocessor.feature_cols:
-                u_val = float(x_unscaled.iloc[0][col])
-                s_val = float(x_scaled.iloc[0][col])
-                feat_rows.append([col, f"{u_val:.4f}", f"{s_val:.4f}"])
+        with st.expander("Rincian 18 Fitur Hasil Preprocessing"):
+            feat_rows = [
+                [col, f"{float(x_unscaled.iloc[0][col]):.4f}", f"{float(x_scaled.iloc[0][col]):.4f}"]
+                for col in predictor.preprocessor.feature_cols
+            ]
             st.markdown(
-                render_html_table(
-                    ["Fitur", "Unscaled", "Scaled"],
-                    feat_rows,
-                    numeric_cols={1, 2},
-                ),
+                render_html_table(["Fitur", "Unscaled", "Scaled"], feat_rows, numeric_cols={1, 2}),
                 unsafe_allow_html=True,
             )
 
@@ -1382,7 +1379,6 @@ def load_uploaded_dataframe(uploaded_file: Any) -> pd.DataFrame:
 
 
 def render_tab_batch(predictor: CreditRiskPredictor) -> None:
-    st.markdown("#### Evaluasi Risiko Portofolio Massal (Batch Scoring)")
     st.caption(
         "Unggah berkas CSV atau Excel berisi 10 kolom fitur nasabah (mendukung nama kolom pendek maupun nama kolom asli Give Me Some Credit)."
     )
@@ -1390,7 +1386,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
     c_up, c_actions = st.columns([1.6, 1.0], gap="large")
     with c_up:
         uploaded = st.file_uploader(
-            "Unggah berkas data nasabah (.csv atau .xlsx)",
+            "Unggah data portofolio nasabah (.csv atau .xlsx)",
             type=["csv", "xlsx"],
             key="batch_file_uploader",
         )
@@ -1430,7 +1426,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
                 st.session_state["batch_df_raw"] = pd.read_csv(SAMPLE_BATCH_PATH)
                 st.session_state["batch_source_label"] = "data/sample_batch_input.csv (20 baris test set)"
         else:
-            st.warning("Berkas contoh data/sample_batch_input.csv belum tersedia di direktori lokal.")
+            st.warning("Berkas contoh data/sample_batch_input.csv belum tersedia.")
 
         if st.session_state["batch_df_raw"] is not None:
             if st.button("Bersihkan Hasil Batch", use_container_width=True, key="btn_clear_batch"):
@@ -1443,10 +1439,10 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
         st.markdown(
             """
             <div class="ed-empty-panel">
-                <p class="ed-empty-title">Belum ada data portofolio yang dinilai</p>
+                <p class="ed-empty-title">Belum ada portofolio yang dinilai</p>
                 <p class="ed-empty-desc">
                     Unggah berkas CSV/Excel pada kotak di atas, atau tekan <strong>Muat 20 Sampel Uji Nyata</strong>
-                    untuk melihat simulasi scoring massal, ringkasan distribusi risiko, dan tabel prioritas tinjauan analis.
+                    untuk melihat ringkasan distribusi risiko dan daftar prioritas tinjauan analis.
                 </p>
             </div>
             """,
@@ -1460,7 +1456,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
     b_col1, b_col2 = st.columns([1.2, 1.0])
     with b_col1:
         batch_slot_label = st.selectbox(
-            "Model untuk evaluasi portofolio",
+            "Model evaluasi portofolio",
             options=MODEL_OPTIONS,
             key="batch_model_slot",
             on_change=sync_threshold_for_select,
@@ -1496,11 +1492,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
     out_df.insert(0, "probabilitas_gagal_bayar", np.round(res.probabilities, 4))
     out_df.insert(1, "kategori_risiko", res.risk_tiers)
     out_df.insert(2, "prediksi_kelas", res.labels)
-    out_df.insert(
-        3,
-        "rekomendasi",
-        [credit_action_for_tier(t)[0] for t in res.risk_tiers],
-    )
+    out_df.insert(3, "rekomendasi", [credit_action_for_tier(t)[0] for t in res.risk_tiers])
     out_df = out_df.sort_values("probabilitas_gagal_bayar", ascending=False).reset_index(drop=True)
 
     n_total = len(out_df)
@@ -1510,20 +1502,20 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
     avg_prob = float(out_df["probabilitas_gagal_bayar"].mean()) * 100.0
     ms_per_row = res.inference_ms / max(n_total, 1)
 
-    st.caption(f"Sumber data: {st.session_state['batch_source_label']} | Model: {res.model_name}")
+    st.caption(f"Sumber: {st.session_state['batch_source_label']} | Model: {res.model_name} | Ambang: {batch_th:.2f}")
     st.markdown(
         f"""
         <div class="ed-kpi-strip">
             <div class="ed-kpi-cell">
-                <p class="ed-kpi-label">Total Nasabah Dinilai</p>
+                <p class="ed-kpi-label">Total Nasabah</p>
                 <p class="ed-kpi-val">{n_total:,}</p>
             </div>
             <div class="ed-kpi-cell">
-                <p class="ed-kpi-label">Risiko Tinggi (Prioritas)</p>
+                <p class="ed-kpi-label">Risiko Tinggi</p>
                 <p class="ed-kpi-val">{n_high:,} ({n_high / n_total * 100:.1f}%)</p>
             </div>
             <div class="ed-kpi-cell">
-                <p class="ed-kpi-label">Risiko Sedang (Tinjau)</p>
+                <p class="ed-kpi-label">Risiko Sedang</p>
                 <p class="ed-kpi-val">{n_med:,} ({n_med / n_total * 100:.1f}%)</p>
             </div>
             <div class="ed-kpi-cell">
@@ -1531,7 +1523,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
                 <p class="ed-kpi-val">{avg_prob:.1f}%</p>
             </div>
             <div class="ed-kpi-cell">
-                <p class="ed-kpi-label">Waktu Inferensi Total</p>
+                <p class="ed-kpi-label">Waktu Inferensi</p>
                 <p class="ed-kpi-val">{res.inference_ms:.1f} ms ({ms_per_row:.2f} ms/baris)</p>
             </div>
         </div>
@@ -1540,13 +1532,8 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
     )
 
     st.markdown("##### Distribusi kategori risiko pada portofolio yang dinilai")
-    dist_items = [
-        ("Tinggi", n_high, "tier-high"),
-        ("Sedang", n_med, "tier-med"),
-        ("Rendah", n_low, "tier-low"),
-    ]
     dist_rows_html = []
-    for label, cnt, cls in dist_items:
+    for label, cnt, cls in [("Tinggi", n_high, "tier-high"), ("Sedang", n_med, "tier-med"), ("Rendah", n_low, "tier-low")]:
         pct = cnt / n_total * 100.0
         fill_color = f"var(--{cls.replace('tier-', '')}-bd)"
         dist_rows_html.append(
@@ -1561,7 +1548,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
     f_col1, f_col2 = st.columns([1.4, 1.0], vertical_alignment="bottom")
     with f_col1:
         filter_tier = st.radio(
-            "Saring daftar prioritas menurut kategori risiko",
+            "Saring daftar prioritas",
             options=["Semua", "Tinggi", "Sedang", "Rendah"],
             horizontal=True,
             key="batch_tier_filter",
@@ -1570,7 +1557,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
         csv_buf = io.StringIO()
         out_df.to_csv(csv_buf, index=False)
         st.download_button(
-            "Unduh Hasil Penilaian Portofolio (CSV)",
+            "Unduh Hasil Penilaian (CSV)",
             data=csv_buf.getvalue().encode("utf-8"),
             file_name="hasil_prediksi_risiko_kredit.csv",
             mime="text/csv",
@@ -1592,8 +1579,7 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
         )
         return
 
-    preview_limit = 50
-    shown = filtered.head(preview_limit)
+    shown = filtered.head(50)
     tbl_rows = []
     for idx, row in shown.iterrows():
         t_val = str(row["kategori_risiko"])
@@ -1612,22 +1598,10 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
             ]
         )
 
-    st.markdown(
-        f"##### Daftar Prioritas Tinjauan (diurutkan dari probabilitas tertinggi, menampilkan {len(shown)} dari {len(filtered)} baris)"
-    )
+    st.markdown(f"##### Daftar Prioritas Tinjauan ({len(shown)} dari {len(filtered)} baris, urut risiko tertinggi)")
     st.markdown(
         render_html_table(
-            [
-                "#",
-                "Prob.",
-                "Risiko",
-                "Rekomendasi",
-                "Usia",
-                "Util.",
-                "Debt Ratio",
-                "Telat >=90",
-                "Income",
-            ],
+            ["#", "Prob.", "Risiko", "Rekomendasi", "Usia", "Util.", "Debt Ratio", "Telat >=90", "Income"],
             tbl_rows,
             numeric_cols={0, 1, 4, 5, 6, 7, 8},
         ),
@@ -1635,8 +1609,32 @@ def render_tab_batch(predictor: CreditRiskPredictor) -> None:
     )
 
 
+def render_figure_gallery(base_dir: Path, specs: list[tuple[str, str, str]], source_hint: str) -> None:
+    for i in range(0, len(specs), 2):
+        pair = specs[i : i + 2]
+        cols = st.columns(len(pair), gap="medium")
+        for col, (filename, title, caption) in zip(cols, pair):
+            with col:
+                img_path = base_dir / filename
+                if img_path.exists():
+                    data_uri, img_w, img_h = encode_png_with_dimensions(str(img_path))
+                    alt_text = f"Grafik: {title}. {caption}"
+                    st.markdown(
+                        f"""
+                        <figure class="ed-fig-card">
+                            <p class="ed-fig-title">{html.escape(title)}</p>
+                            <img class="ed-fig-img" src="{data_uri}" width="{img_w}" height="{img_h}" alt="{html.escape(alt_text)}" />
+                            <figcaption class="ed-fig-caption">{html.escape(caption)}</figcaption>
+                        </figure>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.error(f"Berkas '{filename}' tidak ditemukan di {source_hint}.")
+
+
 def render_tab_eda_eval() -> None:
-    st.markdown("#### Perbandingan Kinerja Model pada Data Uji (22.409 Sampel)")
+    st.markdown("#### Perbandingan Kinerja Model (Data Uji: 22.409 Sampel, 5 Seed)")
 
     eval_data = load_evaluation_summary()
     if eval_data is None:
@@ -1645,23 +1643,10 @@ def render_tab_eda_eval() -> None:
             <div class="ed-empty-panel">
                 <p class="ed-empty-title">Hasil evaluasi model belum tersedia</p>
                 <p class="ed-empty-desc">
-                    Metrik perbandingan (rerata +/- simpangan baku dari minimal 3 random seed) akan muncul otomatis
-                    setelah hasil evaluasi akhir disimpan ke
-                    <code>reports/results/evaluation_summary.json</code> atau <code>models/model_metadata.json</code>.
+                    Simpan hasil evaluasi akhir ke <code>reports/results/evaluation_summary.json</code> agar tabel perbandingan tampil otomatis.
                 </p>
             </div>
             """,
-            unsafe_allow_html=True,
-        )
-        placeholder_rows = [
-            ["XGBoost (Baseline)", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi"],
-            ["MLP PyTorch (Model Usulan)", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi", "Menunggu evaluasi"],
-        ]
-        st.markdown(
-            render_html_table(
-                ["Model", "Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC", "PR-AUC", "Inferensi (ms)"],
-                placeholder_rows,
-            ),
             unsafe_allow_html=True,
         )
     else:
@@ -1704,10 +1689,9 @@ def render_tab_eda_eval() -> None:
         if has_missing_eval:
             st.caption(
                 "Metrik MLP PyTorch bersumber dari tabel4_baris_mlp.csv (5 seed: 42, 123, 2024, 7, 99). "
-                "Prediksi test 5 seed XGBoost sudah tersedia di reports/results/baseline/ untuk diringkas ke reports/results/evaluation_summary.json."
+                "Prediksi test 5 seed XGBoost tersedia di reports/results/baseline/ untuk diringkas ke reports/results/evaluation_summary.json."
             )
 
-    st.markdown("#### Ringkasan Dataset dan Galeri Eksplorasi Data (EDA)")
     st.markdown(
         """
         <div class="ed-kpi-strip">
@@ -1716,7 +1700,7 @@ def render_tab_eda_eval() -> None:
                 <p class="ed-kpi-val">150.000</p>
             </div>
             <div class="ed-kpi-cell">
-                <p class="ed-kpi-label">Setelah Cleaning</p>
+                <p class="ed-kpi-label">Pasca-Cleaning</p>
                 <p class="ed-kpi-val">149.390</p>
             </div>
             <div class="ed-kpi-cell">
@@ -1724,7 +1708,7 @@ def render_tab_eda_eval() -> None:
                 <p class="ed-kpi-val">70% / 15% / 15%</p>
             </div>
             <div class="ed-kpi-cell">
-                <p class="ed-kpi-label">Proporsi Gagal Bayar</p>
+                <p class="ed-kpi-label">Rasio Gagal Bayar</p>
                 <p class="ed-kpi-val">6,70%</p>
             </div>
             <div class="ed-kpi-cell">
@@ -1736,61 +1720,69 @@ def render_tab_eda_eval() -> None:
         unsafe_allow_html=True,
     )
 
-    topic = st.radio(
-        "Filter topik grafik EDA",
+    st.markdown("#### Galeri Analisis Data & Pelatihan Model")
+    gallery_choice = st.selectbox(
+        "Pilih kelompok grafik",
         options=[
-            "Semua Grafik (8)",
-            "Distribusi dan Target",
-            "Outlier dan Korelasi",
-            "Faktor Risiko Gagal Bayar",
+            "Faktor Risiko Gagal Bayar (3 Grafik EDA)",
+            "Hasil Pelatihan Baseline XGBoost (5 Grafik)",
+            "Distribusi & Capping Data (3 Grafik EDA)",
+            "Outlier & Korelasi (2 Grafik EDA)",
+            "Semua Grafik EDA (8 Grafik)",
         ],
-        horizontal=True,
-        key="eda_topic_filter",
+        index=0,
+        key="eval_gallery_select",
     )
 
-    topic_map = {
-        "Semua Grafik (8)": [0, 1, 2, 3, 4, 5, 6, 7],
-        "Distribusi dan Target": [0, 1, 7],
-        "Outlier dan Korelasi": [2, 3, 7],
-        "Faktor Risiko Gagal Bayar": [4, 5, 6],
-    }
-    selected_specs = [EDA_FIGURES_SPEC[i] for i in topic_map[topic]]
-
-    for i in range(0, len(selected_specs), 2):
-        pair = selected_specs[i : i + 2]
-        cols = st.columns(len(pair), gap="medium")
-        for col, (filename, title, caption) in zip(cols, pair):
-            with col:
-                img_path = EDA_FIGURES_DIR / filename
-                if img_path.exists():
-                    data_uri, img_w, img_h = encode_png_with_dimensions(str(img_path))
-                    alt_text = f"Grafik EDA: {title}. {caption}"
-                    st.markdown(
-                        f"""
-                        <figure class="ed-fig-card">
-                            <p class="ed-fig-title">{html.escape(title)}</p>
-                            <img class="ed-fig-img" src="{data_uri}" width="{img_w}" height="{img_h}" alt="{html.escape(alt_text)}" />
-                            <figcaption class="ed-fig-caption">{html.escape(caption)}</figcaption>
-                        </figure>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    st.error(
-                        f"Berkas grafik '{filename}' tidak ditemukan di reports/figures/eda/. "
-                        "Jalankan notebooks/01_eda_preprocessing.ipynb untuk membuatnya ulang."
-                    )
+    if gallery_choice == "Hasil Pelatihan Baseline XGBoost (5 Grafik)":
+        render_figure_gallery(BASELINE_FIGURES_DIR, BASELINE_FIGURES_SPEC, "reports/figures/baseline/")
+    else:
+        eda_map = {
+            "Faktor Risiko Gagal Bayar (3 Grafik EDA)": [4, 5, 6],
+            "Distribusi & Capping Data (3 Grafik EDA)": [0, 1, 7],
+            "Outlier & Korelasi (2 Grafik EDA)": [2, 3],
+            "Semua Grafik EDA (8 Grafik)": [0, 1, 2, 3, 4, 5, 6, 7],
+        }
+        selected = [EDA_FIGURES_SPEC[i] for i in eda_map[gallery_choice]]
+        render_figure_gallery(EDA_FIGURES_DIR, selected, "reports/figures/eda/")
 
 
-def render_tab_architecture(predictor: CreditRiskPredictor) -> None:
-    st.markdown("#### Arsitektur Pipeline Integrasi Sistem (Bagian 3.6 Laporan)")
+def render_tab_system(predictor: CreditRiskPredictor) -> None:
+    models_info = predictor.available_models()
+    both_ready = models_info["baseline"]["ready"] and models_info["proposed"]["ready"]
+
+    st.markdown(
+        f"""
+        <div class="ed-kpi-strip">
+            <div class="ed-kpi-cell">
+                <p class="ed-kpi-label">Preprocessor</p>
+                <p class="ed-kpi-val">Aktif (18 fitur)</p>
+            </div>
+            <div class="ed-kpi-cell">
+                <p class="ed-kpi-label">Model Serving</p>
+                <p class="ed-kpi-val">{"XGBoost + MLP PyTorch" if both_ready else "Mode Demo"}</p>
+            </div>
+            <div class="ed-kpi-cell">
+                <p class="ed-kpi-label">Protokol Seed</p>
+                <p class="ed-kpi-val">5 Seed (42, 7, 123, 2024, 99)</p>
+            </div>
+            <div class="ed-kpi-cell">
+                <p class="ed-kpi-label">Dataset &amp; Tim</p>
+                <p class="ed-kpi-val">Give Me Some Credit · Tim 4</p>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown("#### Arsitektur Pipeline Integrasi Sistem")
     st.markdown(
         """
         <div class="ed-pipeline">
             <div class="ed-stage">
                 <p class="ed-stage-num">TAHAP 01</p>
                 <p class="ed-stage-title">Masukan Data Nasabah</p>
-                <p class="ed-stage-body">10 fitur mentah melalui form tunggal atau unggah berkas CSV/Excel dengan validasi tipe dan rentang nilai.</p>
+                <p class="ed-stage-body">10 fitur mentah melalui form tunggal atau berkas CSV/Excel dengan validasi tipe dan rentang nilai.</p>
             </div>
             <div class="ed-stage">
                 <p class="ed-stage-num">TAHAP 02</p>
@@ -1800,12 +1792,12 @@ def render_tab_architecture(predictor: CreditRiskPredictor) -> None:
             <div class="ed-stage">
                 <p class="ed-stage-num">TAHAP 03</p>
                 <p class="ed-stage-title">Model Serving</p>
-                <p class="ed-stage-body">CreditRiskPredictor memuat Baseline (unscaled/scaled) dan MLP (.keras/.pt/.joblib) secara plug-and-play dari folder models/.</p>
+                <p class="ed-stage-body">CreditRiskPredictor memuat XGBoost (unscaled, 592 pohon) dan MLP PyTorch (scaled, 3.521 parameter) dengan kalibrasi ambang masing-masing.</p>
             </div>
             <div class="ed-stage">
                 <p class="ed-stage-num">TAHAP 04</p>
                 <p class="ed-stage-title">Keputusan &amp; Latensi</p>
-                <p class="ed-stage-body">Menghasilkan probabilitas gagal bayar, kategori risiko (Rendah/Sedang/Tinggi), rekomendasi analis, dan waktu inferensi (ms).</p>
+                <p class="ed-stage-body">Menghasilkan probabilitas gagal bayar, kategori risiko, sinyal profil utama, rekomendasi analis, dan waktu inferensi (ms).</p>
             </div>
         </div>
         """,
@@ -1813,7 +1805,6 @@ def render_tab_architecture(predictor: CreditRiskPredictor) -> None:
     )
 
     st.markdown("#### Status Kesiapan Artefak Repositori")
-    models_info = predictor.available_models()
 
     def file_size_str(path: Path | None) -> str:
         if path is None or not path.exists():
@@ -1854,11 +1845,7 @@ def render_tab_architecture(predictor: CreditRiskPredictor) -> None:
         ],
     ]
     st.markdown(
-        render_html_table(
-            ["Komponen", "Lokasi Berkas", "Status", "Ukuran"],
-            artifact_rows,
-            numeric_cols={3},
-        ),
+        render_html_table(["Komponen", "Lokasi Berkas", "Status", "Ukuran"], artifact_rows, numeric_cols={3}),
         unsafe_allow_html=True,
     )
 
@@ -1892,21 +1879,18 @@ def render_tab_architecture(predictor: CreditRiskPredictor) -> None:
     rep = st.session_state["integrity_report"]
     if rep is None:
         st.caption(
-            "Tekan tombol di atas untuk menguji langsung alur CreditPreprocessor -> XGBoost Baseline & MLP PyTorch pada sampel dengan missing value."
+            "Tekan tombol di atas untuk menguji alur CreditPreprocessor -> XGBoost Baseline & MLP PyTorch pada sampel dengan missing value."
         )
     else:
         checks = [
             ["Jumlah fitur unik", f"{rep['n_features']} fitur ({rep['unique_features']} unik)", "LOLOS" if rep["n_features"] == 18 and rep["unique_features"] == 18 else "GAGAL"],
-            ["Cek nilai kosong (NaN) pasca-imputasi", f"{rep['nan_count']} NaN", "LOLOS" if rep["nan_count"] == 0 else "GAGAL"],
+            ["Nilai kosong (NaN) pasca-imputasi", f"{rep['nan_count']} NaN", "LOLOS" if rep["nan_count"] == 0 else "GAGAL"],
             ["Deteksi flag income_missing", f"income_missing = {rep['income_missing_flag']}", "LOLOS" if rep["income_missing_flag"] == 1 else "GAGAL"],
             ["Rentang capping usia [24, 87]", "Sesuai cap_bounds" if rep["age_capped_ok"] else "Di luar batas", "LOLOS" if rep["age_capped_ok"] else "GAGAL"],
             ["Inferensi Baseline", f"{rep['base_name']} | prob={rep['base_prob'] * 100:.1f}% | {rep['base_ms']:.2f} ms", "LOLOS (Demo)" if rep["base_demo"] else "LOLOS"],
             ["Inferensi Model Usulan", f"{rep['mlp_name']} | prob={rep['mlp_prob'] * 100:.1f}% | {rep['mlp_ms']:.2f} ms", "LOLOS (Demo)" if rep["mlp_demo"] else "LOLOS"],
         ]
-        st.markdown(
-            render_html_table(["Pengujian", "Hasil Terukur", "Verdict"], checks),
-            unsafe_allow_html=True,
-        )
+        st.markdown(render_html_table(["Pengujian", "Hasil Terukur", "Verdict"], checks), unsafe_allow_html=True)
 
 
 def main() -> None:
@@ -1920,14 +1904,14 @@ def main() -> None:
         return
 
     init_form_state(predictor)
-    render_masthead(predictor)
+    render_topbar(predictor)
 
-    tab_single, tab_batch, tab_eda, tab_arch = st.tabs(
+    tab_single, tab_batch, tab_eval, tab_sys = st.tabs(
         [
-            "Penilaian Nasabah",
-            "Evaluasi Portofolio (Batch)",
-            "Eksplorasi Data & Evaluasi Model",
-            "Arsitektur & Status Sistem",
+            "Simulasi Nasabah",
+            "Analisis Portofolio",
+            "Evaluasi & Data",
+            "Detail Sistem",
         ]
     )
 
@@ -1935,10 +1919,10 @@ def main() -> None:
         render_tab_single(predictor)
     with tab_batch:
         render_tab_batch(predictor)
-    with tab_eda:
+    with tab_eval:
         render_tab_eda_eval()
-    with tab_arch:
-        render_tab_architecture(predictor)
+    with tab_sys:
+        render_tab_system(predictor)
 
 
 if __name__ == "__main__":

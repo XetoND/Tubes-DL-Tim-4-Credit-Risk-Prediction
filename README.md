@@ -94,7 +94,11 @@ python -m venv .venv
 # macOS / Linux
 # source .venv/bin/activate
 
+# Dependensi aplikasi Streamlit (ringan, memakai PyTorch CPU di Linux)
 pip install -r requirements.txt
+
+# (Opsional) Tambahkan dependensi khusus notebook (EDA, SMOTE, SHAP)
+pip install -r requirements-notebooks.txt
 ```
 
 ### b. Verifikasi Reproducibility Data & Pipeline

@@ -14,6 +14,7 @@ MODEL_METADATA_PATH = MODELS_DIR / "model_metadata.json"
 
 REPORTS_DIR = ROOT_DIR / "reports"
 EDA_FIGURES_DIR = REPORTS_DIR / "figures" / "eda"
+BASELINE_FIGURES_DIR = REPORTS_DIR / "figures" / "baseline"
 RESULTS_DIR = REPORTS_DIR / "results"
 EVAL_SUMMARY_PATH = RESULTS_DIR / "evaluation_summary.json"
 
@@ -209,6 +210,34 @@ EDA_FIGURES_SPEC = [
         "08_sebelum_sesudah_capping.png",
         "Perbandingan distribusi utilization sebelum dan sesudah capping (persentil 1%-99%)",
         "Pembatasan outlier dihitung eksklusif dari data train (batas atas utilization 1,0952) untuk mencegah kebocoran data.",
+    ),
+]
+
+BASELINE_FIGURES_SPEC = [
+    (
+        "feature_importance.png",
+        "Peringkat kepentingan fitur pada model Baseline XGBoost",
+        "Riwayat telat >= 90 hari (0,271), pemakaian limit kredit (0,214), dan telat 30-59 hari (0,165) menjadi fitur paling dominan.",
+    ),
+    (
+        "learning_curve_model_final.png",
+        "Kurva PR-AUC pelatihan vs validasi pada XGBoost final",
+        "Early stopping berhenti di iterasi terbaik ke-591 (592 pohon) untuk mencegah overfitting pada data latih.",
+    ),
+    (
+        "pemilihan_threshold.png",
+        "Kalibrasi ambang klasifikasi pada validation set (XGBoost)",
+        "Ambang 0,48 dipilih karena menghasilkan F1-Score validasi tertinggi (0,4533) pada distribusi kelas tidak seimbang.",
+    ),
+    (
+        "arsitektur_baseline.png",
+        "Skema arsitektur ensemble XGBoost (592 pohon, max_depth 3)",
+        "Setiap pohon memperbaiki residual log-odds pohon sebelumnya sebelum diubah ke probabilitas melalui fungsi sigmoid.",
+    ),
+    (
+        "learning_curve_model_awal.png",
+        "Kurva PR-AUC model awal XGBoost sebelum tuning",
+        "Konfigurasi awal mencapai PR-AUC validasi 0,4104 pada iterasi ke-205 sebelum ditingkatkan ke 0,4114 lewat grid search.",
     ),
 ]
 

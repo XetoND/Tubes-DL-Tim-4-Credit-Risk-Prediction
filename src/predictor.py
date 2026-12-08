@@ -38,18 +38,75 @@ def classify_risk_tier(prob: float, threshold: float = 0.50) -> str:
 def credit_action_for_tier(tier: str) -> tuple[str, str]:
     if tier == "Rendah":
         return (
-            "Layak Disetujui (Proses Standar)",
+            "Layak Disetujui",
             "Probabilitas tunggakan berada di bawah ambang waspada. Lanjutkan verifikasi dokumen standar.",
         )
     if tier == "Sedang":
         return (
-            "Tinjauan Manual Analis Kredit",
-            "Profil risiko berada di area perbatasan di bawah ambang klasifikasi. Periksa ulang kapasitas cicilan, riwayat tunggakan, atau syarat agunan.",
+            "Tinjauan Manual Analis",
+            "Profil risiko berada di area perbatasan. Periksa ulang kapasitas cicilan, riwayat tunggakan, atau syarat agunan.",
         )
     return (
-        "Risiko Tinggi: Mitigasi atau Tolak",
-        "Probabilitas mencapai atau melampaui ambang gagal bayar. Pertimbangkan penolakan pengajuan, penurunan limit, atau jaminan tambahan.",
+        "Mitigasi Risiko atau Tolak",
+        "Probabilitas mencapai atau melampaui ambang gagal bayar. Pertimbangkan penolakan, penurunan limit, atau agunan tambahan.",
     )
+
+
+def extract_risk_signals(
+    raw_input: Mapping[str, Any],
+    medians: Mapping[str, float],
+) -> list[tuple[str, str]]:
+    """Susun daftar sinyal faktual dari input nasabah untuk membantu keputusan analis.
+
+    Mengembalikan tuple (level, teks) dengan level 'high', 'med', atau 'low'.
+    """
+    signals: list[tuple[str, str]] = []
+
+    late_90 = int(raw_input.get("late_90") or 0)
+    late_60 = int(raw_input.get("late_60_89") or 0)
+    late_30 = int(raw_input.get("late_30_59") or 0)
+    util = float(raw_input.get("utilization") or 0.0)
+    debt = float(raw_input.get("debt_ratio") or 0.0)
+    age = int(raw_input.get("age") or 0)
+    inc = raw_input.get("monthly_income")
+    dep = raw_input.get("dependents")
+
+    if late_90 >= 1:
+        signals.append(("high", f"Tunggakan >= 90 hari tercatat {late_90} kali dalam 2 tahun terakhir."))
+    if late_60 >= 1 or late_30 >= 2:
+        signals.append(
+            ("high", f"Riwayat keterlambatan berulang: {late_30}x (30-59 hari) dan {late_60}x (60-89 hari).")
+        )
+    elif late_30 == 1:
+        signals.append(("med", "Tercatat 1 kali keterlambatan ringan (30-59 hari)."))
+    else:
+        if late_90 == 0:
+            signals.append(("low", "Tidak ada riwayat keterlambatan pembayaran dalam 2 tahun terakhir."))
+
+    if util >= 0.80:
+        signals.append(("high", f"Pemakaian limit kredit tinggi ({util * 100:.1f}% dari total limit)."))
+    elif util >= 0.45:
+        signals.append(("med", f"Pemakaian limit kredit menengah ({util * 100:.1f}% dari total limit)."))
+    else:
+        signals.append(("low", f"Pemakaian limit kredit terkendali ({util * 100:.1f}% dari total limit)."))
+
+    med_debt = float(medians.get("debt_ratio", 0.37))
+    if debt >= 1.0:
+        signals.append(("high", f"Rasio utang terhadap pendapatan tinggi ({debt:.2f} vs median {med_debt:.2f})."))
+    elif debt > med_debt * 1.5:
+        signals.append(("med", f"Rasio utang di atas median portofolio ({debt:.2f} vs median {med_debt:.2f})."))
+    else:
+        signals.append(("low", f"Rasio utang berada di kisaran sehat ({debt:.2f} vs median {med_debt:.2f})."))
+
+    if inc is None:
+        med_inc = float(medians.get("monthly_income", 5400.0))
+        signals.append(("med", f"Pendapatan bulanan tidak dicantumkan (diimputasi median {med_inc:,.0f} USD)."))
+    if dep is None:
+        signals.append(("med", "Jumlah tanggungan tidak dicantumkan (diimputasi median 0)."))
+    if age < 26:
+        signals.append(("med", f"Kelompok usia muda ({age} tahun) memiliki tingkat gagal bayar historis lebih tinggi."))
+
+    return signals[:4]
 
 
 def load_evaluation_summary() -> dict[str, Any] | None:
