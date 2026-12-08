@@ -2,6 +2,9 @@
 
 Proyek Tugas Besar mata kuliah **Deep Learning** berupa perancangan, evaluasi, dan integrasi model Deep Learning untuk studi kasus bisnis **deteksi dini risiko gagal bayar kredit (*credit default risk*) dalam 2 tahun ke depan**.
 
+- **Prototipe Web Live (Streamlit):** [https://kelompok4-tubesdl.streamlit.app/](https://kelompok4-tubesdl.streamlit.app/)
+- **Repositori GitHub:** [https://github.com/XetoND/Tubes-DL-Tim-4-Credit-Risk-Prediction](https://github.com/XetoND/Tubes-DL-Tim-4-Credit-Risk-Prediction)
+
 ---
 
 ## 1. Deskripsi Masalah Bisnis & Dataset
@@ -73,7 +76,8 @@ Tubes-DL-Tim-4-Credit-Risk-Prediction/
 ├── tests/
 │   └── test_reproducibility.py               # Pengujian otomatis konsistensi data, scaler & inference
 ├── CONTRIBUTING.md                           # Alur kerja Git & panduan kolaborasi tim
-├── requirements.txt                          # Daftar dependensi Python
+├── requirements.txt                          # Dependensi runtime Streamlit (PyTorch CPU)
+├── requirements-notebooks.txt                # Dependensi tambahan khusus notebook (EDA, SMOTE, SHAP)
 └── README.md
 ```
 
@@ -136,6 +140,7 @@ Protokol evaluasi: pengujian pada data `test` yang identik (22.409 sampel), dila
 
 ## 6. Prototipe Sistem & Demo
 
-- **Status saat ini:** Model baseline (`models/xgb_baseline.json`) dan model usulan (`models/mlp_model.pt`) sudah terintegrasi penuh dengan `models/preprocessor.joblib` pada antarmuka Streamlit (`app/streamlit_app.py`) dengan 4 tab (Penilaian Nasabah, Evaluasi Portofolio Batch, Eksplorasi Data & Evaluasi Model, serta Arsitektur & Status Sistem) dan toggle tema Terang/Gelap.
+- **Aplikasi Web Live (Streamlit Community Cloud):** [https://kelompok4-tubesdl.streamlit.app/](https://kelompok4-tubesdl.streamlit.app/)
+- **Status saat ini:** Model baseline (`models/xgb_baseline.json`) dan model usulan (`models/mlp_model.pt`) sudah terintegrasi penuh dengan `models/preprocessor.joblib` pada antarmuka Streamlit (`app/streamlit_app.py`) dengan 4 tab (*Simulasi Nasabah*, *Analisis Portofolio*, *Evaluasi & Data*, serta *Detail Sistem*), ringkasan sinyal risiko profil input, dan toggle tema Terang/Gelap.
 - **Video Demo Sistem:** *(Tautan akan ditambahkan pada release `v1.0`)*
 - **Tangkapan Layar Prototipe:** *(Akan ditambahkan di `reports/figures/` pada finalisasi laporan)*
