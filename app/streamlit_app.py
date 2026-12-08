@@ -393,6 +393,17 @@ def inject_styles(theme_name: str) -> None:
         min-height: 44px !important;
     }}
 
+    [data-baseweb="input"] input::placeholder,
+    [data-baseweb="base-input"] input::placeholder {{
+        color: var(--ink-muted) !important;
+        opacity: 0.85 !important;
+    }}
+
+    /* Sembunyikan teks bantu bahasa Inggris bawaan Streamlit pada kotak input */
+    [data-testid="InputInstructions"] {{
+        display: none !important;
+    }}
+
     [data-testid="stNumberInput"] button {{
         background-color: var(--surface-alt) !important;
         color: var(--ink) !important;
@@ -1057,27 +1068,45 @@ def render_topbar(predictor: CreditRiskPredictor) -> None:
         )
 
 
-def collect_single_input_dict() -> dict[str, Any]:
-    return {
-        "utilization": float(st.session_state["inp_utilization"]),
-        "age": int(st.session_state["inp_age"]),
-        "late_30_59": int(st.session_state["inp_late_30_59"]),
-        "debt_ratio": float(st.session_state["inp_debt_ratio"]),
-        "monthly_income": (
-            None
-            if bool(st.session_state["inp_income_missing"])
-            else float(st.session_state["inp_monthly_income"])
-        ),
-        "open_credit_lines": int(st.session_state["inp_open_credit_lines"]),
-        "late_90": int(st.session_state["inp_late_90"]),
-        "real_estate_loans": int(st.session_state["inp_real_estate_loans"]),
-        "late_60_89": int(st.session_state["inp_late_60_89"]),
-        "dependents": (
-            None
-            if bool(st.session_state["inp_dependents_missing"])
-            else int(st.session_state["inp_dependents"])
-        ),
+def collect_single_input_dict() -> tuple[dict[str, Any] | None, list[str]]:
+    """Kumpulkan 10 input form; kembalikan daftar kolom wajib yang masih kosong."""
+    required_labels = {
+        "age": "Usia (tahun)",
+        "utilization": "Pemakaian limit",
+        "debt_ratio": "Rasio utang",
+        "open_credit_lines": "Jumlah kredit aktif",
+        "real_estate_loans": "Pinjaman properti / KPR",
+        "late_30_59": "Telat 30-59 hari",
+        "late_60_89": "Telat 60-89 hari",
+        "late_90": "Telat >= 90 hari",
     }
+    missing_req = [
+        label for key, label in required_labels.items() if st.session_state.get(f"inp_{key}") is None
+    ]
+    if missing_req:
+        return None, missing_req
+
+    inc_val = st.session_state.get("inp_monthly_income")
+    dep_val = st.session_state.get("inp_dependents")
+    return (
+        {
+            "utilization": float(st.session_state["inp_utilization"]),
+            "age": int(st.session_state["inp_age"]),
+            "late_30_59": int(st.session_state["inp_late_30_59"]),
+            "debt_ratio": float(st.session_state["inp_debt_ratio"]),
+            "monthly_income": (
+                None if bool(st.session_state["inp_income_missing"]) or inc_val is None else float(inc_val)
+            ),
+            "open_credit_lines": int(st.session_state["inp_open_credit_lines"]),
+            "late_90": int(st.session_state["inp_late_90"]),
+            "real_estate_loans": int(st.session_state["inp_real_estate_loans"]),
+            "late_60_89": int(st.session_state["inp_late_60_89"]),
+            "dependents": (
+                None if bool(st.session_state["inp_dependents_missing"]) or dep_val is None else int(dep_val)
+            ),
+        },
+        [],
+    )
 
 
 def render_tab_single(predictor: CreditRiskPredictor) -> None:
@@ -1121,7 +1150,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
             else:
                 st.caption(f"Ambang kalibrasi XGBoost = {cal_thr:.2f} (pelatihan memakai scale_pos_weight = 3,73).")
 
-        with st.form("single_scoring_form", clear_on_submit=False):
+        with st.form("single_scoring_form", clear_on_submit=False, enter_to_submit=False):
             st.markdown('<div class="ed-group-label">1. Profil &amp; Pendapatan</div>', unsafe_allow_html=True)
             r1_a, r1_b, r1_c = st.columns(3)
             with r1_a:
@@ -1131,6 +1160,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     min_value=spec_age["min"],
                     max_value=spec_age["max"],
                     step=1,
+                    placeholder="18 - 100",
                     help=spec_age["help"],
                     key="inp_age",
                 )
@@ -1141,6 +1171,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     min_value=spec_dep["min"],
                     max_value=spec_dep["max"],
                     step=1,
+                    placeholder="0 - 15",
                     help=spec_dep["help"],
                     key="inp_dependents",
                 )
@@ -1152,6 +1183,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     max_value=spec_inc["max"],
                     step=spec_inc["step"],
                     format="%.2f",
+                    placeholder="Misal: 5400",
                     help=spec_inc["help"],
                     key="inp_monthly_income",
                 )
@@ -1180,6 +1212,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     max_value=spec_u["max"],
                     step=spec_u["step"],
                     format="%.3f",
+                    placeholder="0.00 - 1.00",
                     help=spec_u["help"],
                     key="inp_utilization",
                 )
@@ -1191,6 +1224,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     max_value=spec_d["max"],
                     step=spec_d["step"],
                     format="%.3f",
+                    placeholder="Misal: 0.35",
                     help=spec_d["help"],
                     key="inp_debt_ratio",
                 )
@@ -1203,6 +1237,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     min_value=spec_oc["min"],
                     max_value=spec_oc["max"],
                     step=1,
+                    placeholder="Jumlah fasilitas",
                     help=spec_oc["help"],
                     key="inp_open_credit_lines",
                 )
@@ -1213,6 +1248,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     min_value=spec_re["min"],
                     max_value=spec_re["max"],
                     step=1,
+                    placeholder="Jumlah KPR",
                     help=spec_re["help"],
                     key="inp_real_estate_loans",
                 )
@@ -1226,6 +1262,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     min_value=spec_l1["min"],
                     max_value=spec_l1["max"],
                     step=1,
+                    placeholder="0",
                     help=spec_l1["help"],
                     key="inp_late_30_59",
                 )
@@ -1236,6 +1273,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     min_value=spec_l2["min"],
                     max_value=spec_l2["max"],
                     step=1,
+                    placeholder="0",
                     help=spec_l2["help"],
                     key="inp_late_60_89",
                 )
@@ -1246,6 +1284,7 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
                     min_value=spec_l3["min"],
                     max_value=spec_l3["max"],
                     step=1,
+                    placeholder="0",
                     help=spec_l3["help"],
                     key="inp_late_90",
                 )
@@ -1257,7 +1296,13 @@ def render_tab_single(predictor: CreditRiskPredictor) -> None:
             )
 
     with col_right:
-        raw_record = collect_single_input_dict()
+        raw_record, missing_req = collect_single_input_dict()
+
+        if missing_req or raw_record is None:
+            st.error(
+                f"Kolom berikut wajib diisi sebelum menghitung skor: {', '.join(missing_req)}."
+            )
+            return
 
         if raw_record["age"] < 18:
             st.error("Usia peminjam harus minimal 18 tahun sebelum penilaian risiko dapat dijalankan.")
