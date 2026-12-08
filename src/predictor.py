@@ -10,7 +10,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from src.config import MODEL_METADATA_PATH, MODELS_DIR, PREPROCESSOR_PATH
+from src.config import EVAL_SUMMARY_PATH, MODEL_METADATA_PATH, MODELS_DIR, PREPROCESSOR_PATH
 from src.preprocessing import CreditPreprocessor
 
 
@@ -25,16 +25,46 @@ class PredictionResult:
     inference_ms: float
 
 
-def classify_risk_tier(prob: float) -> str:
-    if prob < 0.25:
+def classify_risk_tier(prob: float, threshold: float = 0.50) -> str:
+    """Klasifikasi risiko selaras dengan ambang kalibrasi tiap model."""
+    caution_cut = threshold * 0.55
+    if prob < caution_cut:
         return "Rendah"
-    if prob < 0.55:
+    if prob < threshold:
         return "Sedang"
     return "Tinggi"
 
 
+def credit_action_for_tier(tier: str) -> tuple[str, str]:
+    if tier == "Rendah":
+        return (
+            "Layak Disetujui (Proses Standar)",
+            "Probabilitas tunggakan berada di bawah ambang waspada. Lanjutkan verifikasi dokumen standar.",
+        )
+    if tier == "Sedang":
+        return (
+            "Tinjauan Manual Analis Kredit",
+            "Profil risiko berada di area perbatasan di bawah ambang klasifikasi. Periksa ulang kapasitas cicilan, riwayat tunggakan, atau syarat agunan.",
+        )
+    return (
+        "Risiko Tinggi: Mitigasi atau Tolak",
+        "Probabilitas mencapai atau melampaui ambang gagal bayar. Pertimbangkan penolakan pengajuan, penurunan limit, atau jaminan tambahan.",
+    )
+
+
+def load_evaluation_summary() -> dict[str, Any] | None:
+    """Baca metrik evaluasi final dari reports/results/ atau models/ jika sudah tersedia."""
+    for path in (EVAL_SUMMARY_PATH, MODEL_METADATA_PATH):
+        if path.exists():
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data:
+                return data
+    return None
+
+
 def _heuristic_demo_proba(X_unscaled: pd.DataFrame) -> np.ndarray:
-    """Skor demo sementara sebelum file model final dari Clara & Alvin tersedia."""
+    """Skor fallback sementara bila file model belum tersedia di folder models/."""
     logit = (
         -3.2
         + 1.45 * X_unscaled["utilization"].to_numpy(dtype=float)
@@ -50,7 +80,7 @@ def _heuristic_demo_proba(X_unscaled: pd.DataFrame) -> np.ndarray:
 
 
 class CreditRiskPredictor:
-    """Loader plug-and-play untuk model Baseline (Clara) & MLP Usulan (Alvin)."""
+    """Loader plug-and-play untuk model Baseline (XGBoost) dan Model Usulan (PyTorch MLP)."""
 
     def __init__(
         self,
@@ -60,7 +90,7 @@ class CreditRiskPredictor:
         self.models_dir = Path(models_dir)
         self.preprocessor = CreditPreprocessor.load(preprocessor_path)
         self.metadata = self._load_metadata()
-        self._cache: dict[str, tuple[str, Any, bool]] = {}
+        self._cache: dict[str, tuple[str, Any, bool, dict[str, Any]]] = {}
 
     def _load_metadata(self) -> dict[str, Any]:
         meta_path = self.models_dir / MODEL_METADATA_PATH.name
@@ -69,82 +99,110 @@ class CreditRiskPredictor:
                 return json.load(f)
         return {}
 
+    def _load_json_if_exists(self, filename: str) -> dict[str, Any]:
+        p = self.models_dir / filename
+        if p.exists():
+            with open(p, encoding="utf-8") as f:
+                return json.load(f)
+        return {}
+
     def available_models(self) -> dict[str, dict[str, Any]]:
-        """Deteksi file model yang sudah tersedia di folder models/."""
+        """Deteksi file model yang tersedia di folder models/ beserta threshold kalibrasinya."""
         baseline_candidates = [
+            self.models_dir / "xgb_baseline.json",
+            self.models_dir / "baseline_model.json",
             self.models_dir / "baseline_model.joblib",
             self.models_dir / "baseline_model.pkl",
-            self.models_dir / "baseline_model.json",
         ]
         mlp_candidates = [
+            self.models_dir / "mlp_model.pt",
             self.models_dir / "mlp_model.keras",
             self.models_dir / "mlp_model.h5",
-            self.models_dir / "mlp_model.pt",
             self.models_dir / "mlp_model.joblib",
         ]
         baseline_file = next((p for p in baseline_candidates if p.exists()), None)
         mlp_file = next((p for p in mlp_candidates if p.exists()), None)
 
+        xgb_cfg = self._load_json_if_exists("xgb_baseline_config.json")
+        mlp_cfg = self._load_json_if_exists("mlp_config.json")
+
+        base_meta = self.metadata.get("baseline", {})
+        mlp_meta = self.metadata.get("proposed", {})
+
+        base_thr = float(base_meta.get("threshold", xgb_cfg.get("threshold", 0.50)))
+        mlp_thr = float(mlp_meta.get("threshold", mlp_cfg.get("threshold", 0.50)))
+
         return {
             "proposed": {
                 "ready": mlp_file is not None,
                 "path": mlp_file,
-                "name": self.metadata.get("proposed", {}).get("name", "MLP (Model Usulan)"),
-                "requires_scaling": bool(
-                    self.metadata.get("proposed", {}).get("requires_scaling", True)
-                ),
-                "threshold": float(self.metadata.get("proposed", {}).get("threshold", 0.50)),
+                "name": mlp_meta.get("name", "MLP PyTorch (Model Usulan)"),
+                "requires_scaling": bool(mlp_meta.get("requires_scaling", True)),
+                "threshold": mlp_thr,
             },
             "baseline": {
                 "ready": baseline_file is not None,
                 "path": baseline_file,
-                "name": self.metadata.get("baseline", {}).get("name", "Baseline (XGBoost / LogReg)"),
+                "name": base_meta.get("name", "XGBoost (Baseline)"),
                 "requires_scaling": bool(
-                    self.metadata.get("baseline", {}).get(
+                    base_meta.get(
                         "requires_scaling",
                         baseline_file is not None and baseline_file.suffix != ".json",
                     )
                 ),
-                "threshold": float(self.metadata.get("baseline", {}).get("threshold", 0.50)),
+                "threshold": base_thr,
             },
         }
 
-    def _load_model(self, slot: str) -> tuple[str, Any, bool]:
+    def default_threshold(self, slot: str) -> float:
+        return float(self.available_models()[slot]["threshold"])
+
+    def _load_model(self, slot: str) -> tuple[str, Any, bool, dict[str, Any]]:
         if slot in self._cache:
             return self._cache[slot]
 
         info = self.available_models()[slot]
         path: Path | None = info["path"]
         if path is None:
-            return ("demo", None, False)
+            return ("demo", None, False, {})
 
         suffix = path.suffix.lower()
+        extra: dict[str, Any] = {}
+
         if suffix in (".joblib", ".pkl"):
             model = joblib.load(path)
-            # Deteksi otomatis apakah estimator berbasis tree (XGBoost) atau scaled
             cls_name = type(model).__name__.lower()
             default_scaled = "xgb" not in cls_name and "forest" not in cls_name and "tree" not in cls_name
             requires_scaling = bool(
                 self.metadata.get(slot, {}).get("requires_scaling", default_scaled)
             )
-            loaded = ("sklearn", model, requires_scaling)
+            loaded = ("sklearn", model, requires_scaling, extra)
         elif suffix == ".json":
             import xgboost as xgb
 
             booster = xgb.XGBClassifier()
             booster.load_model(str(path))
-            loaded = ("xgb", booster, False)
+            xgb_cfg = self._load_json_if_exists("xgb_baseline_config.json")
+            if "best_iteration" in xgb_cfg:
+                extra["best_iteration"] = int(xgb_cfg["best_iteration"])
+            loaded = ("xgb", booster, False, extra)
         elif suffix in (".keras", ".h5"):
             import tensorflow as tf
 
             model = tf.keras.models.load_model(str(path))
-            loaded = ("keras", model, True)
+            loaded = ("keras", model, True, extra)
         elif suffix == ".pt":
-            import torch
+            from src.mlp_model import load_mlp_checkpoint
 
-            model = torch.jit.load(str(path), map_location="cpu")
-            model.eval()
-            loaded = ("torch", model, True)
+            cfg_path = self.models_dir / "mlp_config.json"
+            try:
+                model = load_mlp_checkpoint(path, cfg_path if cfg_path.exists() else None)
+            except Exception:
+                import torch
+
+                model = torch.jit.load(str(path), map_location="cpu")
+                model.eval()
+            loaded = ("torch", model, True, extra)
         else:
             raise ValueError(f"Format file model belum didukung: {path.name}")
 
@@ -157,10 +215,10 @@ class CreditRiskPredictor:
         slot: str = "proposed",
         threshold: float | None = None,
     ) -> PredictionResult:
-        """Prediksi probabilitas gagal bayar & ukur latensi inferensi (ms)."""
+        """Prediksi probabilitas gagal bayar dan ukur latensi inferensi (ms)."""
         info = self.available_models()[slot]
         th = float(info["threshold"] if threshold is None else threshold)
-        kind, model, requires_scaling = self._load_model(slot)
+        kind, model, requires_scaling, extra = self._load_model(slot)
 
         t0 = time.perf_counter()
         if kind == "demo":
@@ -170,8 +228,17 @@ class CreditRiskPredictor:
             is_demo = True
         else:
             X = self.preprocessor.transform(raw_input, scaled=requires_scaling)
-            if kind in ("sklearn", "xgb"):
+            if kind == "sklearn":
                 probs = np.asarray(model.predict_proba(X)[:, 1], dtype=float)
+            elif kind == "xgb":
+                # Pakai jumlah pohon sampai best_iteration agar konsisten dengan konfigurasi pelatihan
+                if "best_iteration" in extra:
+                    raw_p = model.predict_proba(
+                        X, iteration_range=(0, extra["best_iteration"] + 1)
+                    )[:, 1]
+                else:
+                    raw_p = model.predict_proba(X)[:, 1]
+                probs = np.asarray(raw_p, dtype=float)
             elif kind == "keras":
                 raw_pred = model.predict(X.to_numpy(dtype=np.float32), verbose=0)
                 probs = np.asarray(raw_pred, dtype=float).reshape(-1)
@@ -180,10 +247,9 @@ class CreditRiskPredictor:
 
                 with torch.no_grad():
                     tensor = torch.tensor(X.to_numpy(dtype=np.float32))
-                    out = model(tensor)
-                    if out.min() < 0.0 or out.max() > 1.0:
-                        out = torch.sigmoid(out)
-                    probs = out.cpu().numpy().reshape(-1).astype(float)
+                    logits = model(tensor)
+                    probs_t = torch.sigmoid(logits)
+                    probs = probs_t.cpu().numpy().reshape(-1).astype(float)
             else:
                 raise RuntimeError(f"Tipe model tidak dikenal: {kind}")
             model_name = info["name"]
@@ -191,7 +257,7 @@ class CreditRiskPredictor:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         labels = (probs >= th).astype(int)
-        tiers = [classify_risk_tier(float(p)) for p in probs]
+        tiers = [classify_risk_tier(float(p), threshold=th) for p in probs]
         return PredictionResult(
             probabilities=probs,
             labels=labels,

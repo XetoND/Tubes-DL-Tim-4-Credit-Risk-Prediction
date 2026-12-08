@@ -97,27 +97,27 @@ def check_predictor_and_assets() -> None:
     assert len(eda_pngs) == 8, f"Ekspektasi 8 grafik EDA, ditemukan {len(eda_pngs)}"
 
     predictor = CreditRiskPredictor()
-    res = predictor.predict(
-        {
-            "utilization": 0.75,
-            "age": 35,
-            "late_30_59": 2,
-            "debt_ratio": 0.85,
-            "monthly_income": None,
-            "open_credit_lines": 9,
-            "late_90": 1,
-            "real_estate_loans": 1,
-            "late_60_89": 0,
-            "dependents": None,
-        },
-        slot="proposed",
-    )
-    assert 0.0 <= float(res.probabilities[0]) <= 1.0
-    assert res.inference_ms >= 0.0
-    print(
-        f"[PASS] CreditRiskPredictor OK (model='{res.model_name}', prob={res.probabilities[0]:.4f}, "
-        f"tier={res.risk_tiers[0]}, latency={res.inference_ms:.2f} ms)."
-    )
+    sample = {
+        "utilization": 0.75,
+        "age": 35,
+        "late_30_59": 2,
+        "debt_ratio": 0.85,
+        "monthly_income": None,
+        "open_credit_lines": 9,
+        "late_90": 1,
+        "real_estate_loans": 1,
+        "late_60_89": 0,
+        "dependents": None,
+    }
+    for slot in ("baseline", "proposed"):
+        res = predictor.predict(sample, slot=slot)
+        assert not res.is_demo, f"Model '{slot}' masih berjalan pada Mode Demo!"
+        assert 0.0 <= float(res.probabilities[0]) <= 1.0
+        assert res.inference_ms >= 0.0
+        print(
+            f"[PASS] CreditRiskPredictor[{slot}] OK (model='{res.model_name}', prob={res.probabilities[0]:.4f}, "
+            f"thr={res.threshold:.2f}, tier={res.risk_tiers[0]}, latency={res.inference_ms:.2f} ms)."
+        )
 
 
 def main() -> None:

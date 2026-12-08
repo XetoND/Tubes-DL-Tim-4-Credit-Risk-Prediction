@@ -4,6 +4,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 DATA_DIR = ROOT_DIR / "data"
 RAW_DATA_PATH = DATA_DIR / "raw" / "give_me_some_credit.xlsx"
+SAMPLE_BATCH_PATH = DATA_DIR / "sample_batch_input.csv"
 PROCESSED_SCALED_DIR = DATA_DIR / "processed" / "scaled"
 PROCESSED_UNSCALED_DIR = DATA_DIR / "processed" / "unscaled"
 
@@ -14,6 +15,7 @@ MODEL_METADATA_PATH = MODELS_DIR / "model_metadata.json"
 REPORTS_DIR = ROOT_DIR / "reports"
 EDA_FIGURES_DIR = REPORTS_DIR / "figures" / "eda"
 RESULTS_DIR = REPORTS_DIR / "results"
+EVAL_SUMMARY_PATH = RESULTS_DIR / "evaluation_summary.json"
 
 TARGET_COL = "target"
 RANDOM_SEEDS = [42, 100, 2026]
@@ -166,3 +168,47 @@ SAMPLE_PROFILES = {
         "dependents": 3,
     },
 }
+
+EDA_FIGURES_SPEC = [
+    (
+        "01_distribusi_target.png",
+        "Ketimpangan kelas target (93,32% aman vs 6,68% gagal bayar)",
+        "Dari 150.000 observasi awal, hanya 10.026 debitur mengalami tunggakan berat dalam 2 tahun (rasio 14:1).",
+    ),
+    (
+        "02_histogram_fitur.png",
+        "Distribusi 10 fitur numerik hingga persentil ke-99",
+        "Sebagian besar fitur pemakaian kredit, rasio utang, dan riwayat tunggakan miring tajam ke kanan.",
+    ),
+    (
+        "03_boxplot_outlier.png",
+        "Sebaran nilai ekstrem pada utilization, debt_ratio, dan monthly_income",
+        "Skala symlog memperlihatkan ekor outlier tinggi yang memengaruhi model berbasis gradien jika tidak dibatasi.",
+    ),
+    (
+        "04_korelasi.png",
+        "Matriks korelasi Pearson antarvariabel mentah",
+        "Tiga kolom tunggakan berkorelasi sangat tinggi (0,984 sampai 0,993) terutama karena kode anomali 96 dan 98.",
+    ),
+    (
+        "05_gagal_bayar_per_umur.png",
+        "Persentase gagal bayar berdasarkan kelompok usia",
+        "Kelompok usia muda menunjukkan proporsi gagal bayar lebih tinggi dibandingkan kelompok usia di atas 55 tahun.",
+    ),
+    (
+        "06_gagal_bayar_vs_keterlambatan.png",
+        "Hubungan frekuensi keterlambatan dengan tingkat gagal bayar",
+        "Kenaikan jumlah tunggakan pada rentang 30-59, 60-89, dan >=90 hari diikuti lonjakan risiko gagal bayar.",
+    ),
+    (
+        "07_gagal_bayar_per_income.png",
+        "Tingkat gagal bayar per kuintil pendapatan bulanan",
+        "Debitur pada kuintil pendapatan rendah mencatat risiko gagal bayar lebih tinggi; 19,82% baris tidak mencantumkan pendapatan.",
+    ),
+    (
+        "08_sebelum_sesudah_capping.png",
+        "Perbandingan distribusi utilization sebelum dan sesudah capping (persentil 1%-99%)",
+        "Pembatasan outlier dihitung eksklusif dari data train (batas atas utilization 1,0952) untuk mencegah kebocoran data.",
+    ),
+]
+

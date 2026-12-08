@@ -1,0 +1,18 @@
+Komponen,Pengaturan
+Sistem operasi,Windows-10-10.0.19045-SP0
+Prosesor,"Intel64 Family 6 Model 142 Stepping 9, GenuineIntel (4 thread)"
+RAM,7.9 GB
+GPU,tidak dipakai (training di CPU)
+Python,3.11.1
+Library,"xgboost 3.2.0, scikit-learn 1.9.1, pandas 3.1.2"
+Optimizer,"Gradient boosting (optimasi orde kedua / Newton), tree_method = default"
+Learning rate,0.03
+Batch size,Tidak berlaku (seluruh data train per ronde boosting)
+Epoch (ronde boosting),"maksimum 1000, terpakai 592 (best iteration)"
+Early stopping,50 ronde tanpa perbaikan PR-AUC pada validation set
+Fungsi loss,"binary:logistic (logistic loss), eval_metric = aucpr"
+max_depth / min_child_weight,3 / 5
+subsample / colsample_bytree,0.8 / 0.8
+scale_pos_weight,3.73
+Threshold klasifikasi,0.48 (dipilih di validation set)
+Jumlah seed,"5 seed: [42, 7, 123, 2024, 99] (model utama memakai seed 42)"

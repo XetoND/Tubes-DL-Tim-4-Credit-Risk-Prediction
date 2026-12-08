@@ -24,8 +24,8 @@ Proyek Tugas Besar mata kuliah **Deep Learning** berupa perancangan, evaluasi, d
 | No | Peran | Anggota | Ruang Lingkup Utama |
 |---|---|---|---|
 | 1 | Data Engineer | Ratu | EDA, cleaning, imputasi, capping, encoding, scaling, split train/val/test |
-| 2 | Model Engineer 1 | Clara | Pengembangan model baseline (XGBoost / Logistic Regression) |
-| 3 | Model Engineer 2 | Alvin | Pengembangan model usulan Deep Learning (ANN / MLP) |
+| 2 | Model Engineer 1 | Clara | Pengembangan model baseline (XGBoost, 5 seed, threshold kalibrasi 0,48) |
+| 3 | Model Engineer 2 | Alvin | Pengembangan model usulan Deep Learning (MLP PyTorch 18-64-32-1, 5 seed, threshold kalibrasi 0,79) |
 | 4 | Evaluator | Muti | Evaluasi metrik (Accuracy, Precision, Recall, F1, ROC-AUC, PR-AUC), studi ablasi, analisis galat & explainability (SHAP) |
 | 5 | System Engineer | Seto | Struktur repositori GitHub, modul inference & cek reproducibility, prototipe web Streamlit, `README.md`, release `v1.0` |
 
@@ -34,30 +34,42 @@ Proyek Tugas Besar mata kuliah **Deep Learning** berupa perancangan, evaluasi, d
 ## 3. Struktur Repositori
 
 ```text
-credit-risk-dl/
+Tubes-DL-Tim-4-Credit-Risk-Prediction/
+├── .streamlit/config.toml                    # Tema Editorial Finansial bawaan Streamlit
 ├── data/
 │   ├── raw/
-│   │   └── give_me_some_credit.xlsx          # Dataset asli
+│   │   └── give_me_some_credit.xlsx          # Dataset asli (150.000 baris)
+│   ├── sample_batch_input.csv                # 20 baris sampel nyata dari test set untuk demo batch
 │   └── processed/
-│       ├── scaled/                           # train/val/test.csv (18 fitur scaled, utk MLP / LogReg)
+│       ├── scaled/                           # train/val/test.csv (18 fitur scaled, utk MLP)
 │       └── unscaled/                         # train/val/test_unscaled.csv (18 fitur unscaled, utk XGBoost)
 ├── notebooks/
 │   ├── 01_eda_preprocessing.ipynb            # EDA & preprocessing reproducible (Ratu)
-│   ├── 02_baseline_model.ipynb               # Pelatihan model baseline (Clara)
-│   ├── 03_proposed_mlp.ipynb                 # Pelatihan model usulan MLP (Alvin)
+│   ├── 02_baseline_model.ipynb               # Pelatihan model baseline XGBoost (Clara)
+│   ├── 03_proposed_mlp.ipynb                 # Pelatihan model usulan MLP PyTorch (Alvin)
 │   └── 04_evaluation_error_analysis.ipynb    # Evaluasi, ablasi, & analisis galat (Muti)
 ├── src/
 │   ├── config.py                             # Path, skema 10 fitur mentah & 18 fitur olahan
 │   ├── preprocessing.py                      # Pipeline inference 100% identik dengan training
-│   └── predictor.py                          # Loader model plug-and-play + pengukuran latensi (ms)
+│   ├── mlp_model.py                          # Definisi arsitektur PyTorch CreditMLP (18-64-32-1)
+│   └── predictor.py                          # Loader XGBoost & PyTorch MLP + kalibrasi ambang & latensi (ms)
 ├── models/
-│   ├── preprocessor.joblib                   # Artefak cap_bounds, medians, StandardScaler, feature_cols
-│   └── README.md                             # Kontrak format & nama file model untuk tim
+│   ├── preprocessor.joblib                   # Artefak cap_bounds, medians, StandardScaler, 18 feature_cols
+│   ├── xgb_baseline.json                     # Model baseline XGBoost final (Clara)
+│   ├── xgb_baseline_config.json              # Konfigurasi & threshold kalibrasi XGBoost (0,48)
+│   ├── mlp_model.pt                          # Bobot model usulan MLP PyTorch final (Alvin)
+│   ├── mlp_config.json                       # Konfigurasi & threshold kalibrasi MLP (0,7896)
+│   ├── model_metadata.json                   # Metadata serving terpadu & ringkasan metrik
+│   └── README.md                             # Dokumentasi artefak model
 ├── app/
-│   └── streamlit_app.py                      # Prototipe aplikasi web Streamlit
+│   └── streamlit_app.py                      # Prototipe aplikasi web Streamlit (Terang/Gelap, 4 tab)
 ├── reports/
-│   ├── figures/eda/                          # 8 grafik hasil EDA (PNG)
-│   └── results/                              # Ringkasan metrik evaluasi (JSON/CSV)
+│   ├── figures/
+│   │   ├── eda/                              # 8 grafik hasil EDA (PNG)
+│   │   └── baseline/                         # 5 grafik training, arsitektur, threshold & feature importance XGBoost
+│   └── results/
+│       ├── baseline/                         # Hasil tuning & prediksi test 5 seed XGBoost (utk Muti)
+│       └── mlp/                              # Hasil per seed, prediksi test & Tabel 3-4 MLP (utk Muti)
 ├── tests/
 │   └── test_reproducibility.py               # Pengujian otomatis konsistensi data, scaler & inference
 ├── CONTRIBUTING.md                           # Alur kerja Git & panduan kolaborasi tim
@@ -74,7 +86,7 @@ Disarankan menggunakan **Python 3.11 / 3.12**:
 
 ```bash
 git clone https://github.com/XetoND/Tubes-DL-Tim-4-Credit-Risk-Prediction.git
-cd credit-risk-dl
+cd Tubes-DL-Tim-4-Credit-Risk-Prediction
 
 python -m venv .venv
 # Windows (PowerShell)
@@ -93,10 +105,10 @@ python tests/test_reproducibility.py
 ```
 
 ### c. Menjalankan Urutan Notebook
-1. `notebooks/01_eda_preprocessing.ipynb` — menghasilkan `data/processed/*`, `models/preprocessor.joblib`, dan `reports/figures/eda/*.png`.
-2. `notebooks/02_baseline_model.ipynb` — melatih model baseline (≥ 3 seed) dan menyimpan artefak ke `models/`.
-3. `notebooks/03_proposed_mlp.ipynb` — melatih model usulan MLP (≥ 3 seed) dan menyimpan artefak ke `models/`.
-4. `notebooks/04_evaluation_error_analysis.ipynb` — mengevaluasi perbandingan model pada `test` set, studi ablasi, *confusion matrix*, dan SHAP, lalu menyimpan hasil ke `reports/results/`.
+1. `notebooks/01_eda_preprocessing.ipynb`: menghasilkan `data/processed/*`, `models/preprocessor.joblib`, dan `reports/figures/eda/*.png`.
+2. `notebooks/02_baseline_model.ipynb`: melatih model baseline XGBoost (5 seed) dan menyimpan artefak ke `models/` serta `reports/`.
+3. `notebooks/03_proposed_mlp.ipynb`: melatih model usulan MLP PyTorch (5 seed) dan menyimpan artefak ke `models/` serta `reports/`.
+4. `notebooks/04_evaluation_error_analysis.ipynb`: mengevaluasi perbandingan model pada `test` set, studi ablasi, *confusion matrix*, dan SHAP, lalu menyimpan hasil ke `reports/results/evaluation_summary.json`.
 
 ### d. Menjalankan Prototipe Web (Streamlit)
 ```bash
@@ -105,19 +117,21 @@ streamlit run app/streamlit_app.py
 
 ---
 
-## 5. Hasil Evaluasi Model *(Akan Diperbarui Setelah Tahap Evaluasi Selesai)*
+## 5. Hasil Evaluasi Model
 
-Protokol evaluasi: pengujian pada data `test` yang identik (22.409 sampel), dilaporkan sebagai **rerata ± simpangan baku dari ≥ 3 random seed (`42, 100, 2026`)**.
+Protokol evaluasi: pengujian pada data `test` yang identik (22.409 sampel), dilaporkan sebagai **rerata ± simpangan baku dari 5 random seed (`42, 7, 123, 2024, 99`)**.
 
-| Model | Accuracy | Precision | Recall | F1-Score | ROC-AUC | Parameter | Inferensi (ms) |
-|---|---|---|---|---|---|---|---|
-| Baseline *(Clara)* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| Model Usulan — MLP *(Alvin)* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
+| Model | Accuracy | Precision | Recall | F1-Score | ROC-AUC | PR-AUC | Kompleksitas | Inferensi (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Baseline: XGBoost *(Clara)* | *Menunggu Muti* | *Menunggu Muti* | *Menunggu Muti* | *Menunggu Muti* | *Menunggu Muti* | *Menunggu Muti* | 592 pohon / 4.688 daun | *Menunggu Muti* |
+| Model Usulan: MLP PyTorch *(Alvin)* | `0.9195 ± 0.0025` | `0.4163 ± 0.0106` | `0.4983 ± 0.0148` | `0.4534 ± 0.0019` | `0.8642 ± 0.0001` | `0.4014 ± 0.0010` | 3.521 param (0,0035 M) | `0.098` |
+
+*(Prediksi test 5 seed milik XGBoost sudah tersimpan di `reports/results/baseline/prediksi_test_seed*.csv` dan siap diringkas oleh Muti pada tahap evaluasi akhir.)*
 
 ---
 
 ## 6. Prototipe Sistem & Demo
 
-- **Status saat ini:** Fondasi struktur repo, modul `src/preprocessing.py`, `src/predictor.py`, dan verifikasi reproducibility sudah aktif. Antarmuka prototipe Streamlit siap diintegrasikan secara *plug-and-play* begitu model baseline & MLP tersedia di folder `models/`.
+- **Status saat ini:** Model baseline (`models/xgb_baseline.json`) dan model usulan (`models/mlp_model.pt`) sudah terintegrasi penuh dengan `models/preprocessor.joblib` pada antarmuka Streamlit (`app/streamlit_app.py`) dengan 4 tab (Penilaian Nasabah, Evaluasi Portofolio Batch, Eksplorasi Data & Evaluasi Model, serta Arsitektur & Status Sistem) dan toggle tema Terang/Gelap.
 - **Video Demo Sistem:** *(Tautan akan ditambahkan pada release `v1.0`)*
-- **Tangkapan Layar Prototipe:** *(Akan ditambahkan di `reports/figures/` setelah integrasi model final)*
+- **Tangkapan Layar Prototipe:** *(Akan ditambahkan di `reports/figures/` pada finalisasi laporan)*

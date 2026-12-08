@@ -1,57 +1,21 @@
-# Kontrak Artefak Model (`models/`)
+# Artefak Model Terintegrasi (`models/`)
 
-Agar prototipe Streamlit (`app/streamlit_app.py`) dan modul inference (`src/predictor.py`) dapat langsung memuat model secara *plug-and-play* tanpa mengubah kode UI, simpan file hasil pelatihan dengan konvensi berikut:
+Seluruh artefak preprocessing, model baseline, dan model usulan sudah terintegrasi dan dibaca otomatis oleh `src/predictor.py` serta `app/streamlit_app.py`.
 
-## 1. Preprocessor (Sudah Tersedia)
+## 1. Preprocessor (Ratu & Seto)
 - **File:** `models/preprocessor.joblib`
-- **Isi:** dictionary berisi `cap_bounds`, `medians`, `age_bins`, `age_labels`, `scaler`, `scale_cols`, `feature_cols` (**18 fitur**), dan `random_state`.
+- **Isi:** `cap_bounds`, `medians`, `age_bins`, `age_labels`, `scaler` (`StandardScaler`), `scale_cols`, `feature_cols` (**18 fitur unik**), dan `random_state = 42`.
 
-## 2. Model Baseline — Clara (Model Engineer 1)
-- **File:** `models/baseline_model.joblib` *(gunakan `joblib.dump(model, "../models/baseline_model.joblib")`)*
-  - Alternatif khusus XGBoost native: `models/baseline_model.json` (`model.save_model(...)`)
-- **Input yang diharapkan:**
-  - Jika **XGBoost / Tree-based:** 18 fitur **unscaled** (`data/processed/unscaled/*.csv`)
-  - Jika **Logistic Regression:** 18 fitur **scaled** (`data/processed/scaled/*.csv`)
-- **Output:** mendukung `predict_proba(X)[:, 1]` (probabilitas gagal bayar kelas `1`).
+## 2. Model Baseline: XGBoost (Clara)
+- **File model:** `models/xgb_baseline.json` (XGBoost JSON, 592 pohon hingga `best_iteration = 591`, `max_depth = 3`, `learning_rate = 0.03`, `min_child_weight = 5`, `scale_pos_weight = 3.73`).
+- **Konfigurasi:** `models/xgb_baseline_config.json` (threshold optimal validation set = **`0.48`**, 5 seed: `[42, 7, 123, 2024, 99]`).
+- **Input:** 18 fitur **unscaled** (`data/processed/unscaled/*.csv`).
 
-## 3. Model Usulan (ANN / MLP) — Alvin (Model Engineer 2)
-- **File (pilih salah satu sesuai framework):**
-  - Keras / TensorFlow: `models/mlp_model.keras` *(disarankan, gunakan `model.save("../models/mlp_model.keras")`)*
-  - PyTorch: `models/mlp_model.pt` *(simpan TorchScript `torch.jit.save` atau sertakan definisi arsitektur di `src/`)*
-  - Scikit-learn `MLPClassifier`: `models/mlp_model.joblib`
-- **Input yang diharapkan:** 18 fitur **scaled** (`data/processed/scaled/*.csv`), urutan kolom persis seperti `preprocessor.joblib["feature_cols"]`.
-- **Output:** probabilitas gagal bayar rentang `[0.0, 1.0]`.
+## 3. Model Usulan: MLP PyTorch (Alvin)
+- **File bobot:** `models/mlp_model.pt` (PyTorch `state_dict` untuk arsitektur `CreditMLP` di `src/mlp_model.py`: `18 -> 64 -> 32 -> 1`, BatchNorm1d + ReLU + Dropout 0.3, 3.521 parameter).
+- **Konfigurasi:** `models/mlp_config.json` (threshold optimal validation set = **`0.7896`**, `pos_weight = 13.9`, 5 seed: `[42, 123, 2024, 7, 99]`).
+- **Input:** 18 fitur **scaled** (`data/processed/scaled/*.csv`).
 
-## 4. Metadata & Hasil Evaluasi (Opsional tapi Sangat Disarankan)
-Simpan ringkasan konfigurasi & metrik final ke `models/model_metadata.json` (bisa dibuat oleh Clara, Alvin, atau Muti):
-
-```json
-{
-  "baseline": {
-    "name": "XGBoost",
-    "requires_scaling": false,
-    "threshold": 0.50,
-    "metrics": {
-      "accuracy": null,
-      "precision": null,
-      "recall": null,
-      "f1_score": null,
-      "roc_auc": null,
-      "inference_ms": null
-    }
-  },
-  "proposed": {
-    "name": "MLP (Deep Learning)",
-    "requires_scaling": true,
-    "threshold": 0.50,
-    "metrics": {
-      "accuracy": null,
-      "precision": null,
-      "recall": null,
-      "f1_score": null,
-      "roc_auc": null,
-      "inference_ms": null
-    }
-  }
-}
-```
+## 4. Metadata & Ringkasan Evaluasi
+- **File aktif:** `models/model_metadata.json` menyimpan metadata serving, threshold kalibrasi, serta ringkasan metrik 5-seed MLP (`tabel4_baris_mlp.csv`).
+- **Integrasi Muti (Evaluator):** Setelah evaluasi akhir selesai di `notebooks/04_evaluation_error_analysis.ipynb`, simpan ringkasan gabungan Baseline + MLP ke `reports/results/evaluation_summary.json` (format identik dengan `models/model_metadata.json`) agar otomatis tampil pada halaman Evaluasi di Streamlit.

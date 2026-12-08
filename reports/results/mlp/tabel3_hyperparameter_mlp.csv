@@ -1,0 +1,10 @@
+Parameter,Usulan (MLP)
+Optimizer,AdamW
+Learning rate,"1e-3 (ReduceLROnPlateau x0.5, patience 3)"
+Weight decay,1e-4
+Batch size,512
+Epoch (maks),100
+Early stopping,"PR-AUC val, patience 10"
+Loss,BCEWithLogits (pos_weight=13.9)
+Arsitektur,"18-64-32-1, BN+ReLU+Dropout 0.3"
+Seed,"[42, 123, 2024, 7, 99]"

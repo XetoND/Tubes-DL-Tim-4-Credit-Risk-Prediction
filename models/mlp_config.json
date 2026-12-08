@@ -1,0 +1,31 @@
+{
+  "features": [
+    "utilization",
+    "age",
+    "late_30_59",
+    "debt_ratio",
+    "monthly_income",
+    "open_credit_lines",
+    "late_90",
+    "real_estate_loans",
+    "late_60_89",
+    "dependents",
+    "late_anomaly",
+    "income_missing",
+    "dependents_missing",
+    "age_group_26-35",
+    "age_group_36-45",
+    "age_group_46-55",
+    "age_group_56-65",
+    "age_group_>65"
+  ],
+  "hidden": [
+    64,
+    32
+  ],
+  "dropout": 0.3,
+  "batchnorm": true,
+  "threshold": 0.7896270155906677,
+  "seed": 42,
+  "n_params": 3521
+}
