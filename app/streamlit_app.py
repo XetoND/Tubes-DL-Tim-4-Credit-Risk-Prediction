@@ -21,6 +21,8 @@ from src.config import (
     BASELINE_FIGURES_SPEC,
     EDA_FIGURES_DIR,
     EDA_FIGURES_SPEC,
+    EVAL_FIGURES_DIR,
+    EVAL_FIGURES_SPEC,
     EVAL_SUMMARY_PATH,
     FEATURE_UI_SPEC,
     MODEL_METADATA_PATH,
@@ -1733,8 +1735,13 @@ def render_tab_eda_eval() -> None:
         )
         if has_missing_eval:
             st.caption(
-                "Metrik MLP PyTorch bersumber dari tabel4_baris_mlp.csv (5 seed: 42, 123, 2024, 7, 99). "
-                "Prediksi test 5 seed XGBoost tersedia di reports/results/baseline/ untuk diringkas ke reports/results/evaluation_summary.json."
+                "Sebagian metrik evaluasi belum tersedia pada reports/results/evaluation_summary.json."
+            )
+        else:
+            st.caption(
+                "MLP PyTorch unggul pada Accuracy (0,9195 vs 0,9162), Precision (0,4163 vs 0,4048), dan kecepatan inferensi "
+                "(0,098 ms vs 2,911 ms), sementara XGBoost sedikit lebih tinggi pada Recall (0,5288 vs 0,4983), F1-Score (0,4582 vs 0,4534), "
+                "ROC-AUC (0,8664 vs 0,8642), dan PR-AUC (0,4117 vs 0,4014)."
             )
 
     st.markdown(
@@ -1765,21 +1772,27 @@ def render_tab_eda_eval() -> None:
         unsafe_allow_html=True,
     )
 
-    st.markdown("#### Galeri Analisis Data & Pelatihan Model")
+    st.markdown("#### Galeri Evaluasi, Pelatihan, & Eksplorasi Data")
+    gallery_options = [
+        "Evaluasi Perbandingan Model (2 Grafik)",
+        "Faktor Risiko Gagal Bayar (3 Grafik EDA)",
+        "Hasil Pelatihan Baseline XGBoost (5 Grafik)",
+        "Distribusi & Capping Data (3 Grafik EDA)",
+        "Outlier & Korelasi (2 Grafik EDA)",
+        "Semua Grafik EDA (8 Grafik)",
+    ]
+    if st.session_state.get("eval_gallery_select") not in gallery_options:
+        st.session_state["eval_gallery_select"] = gallery_options[0]
+
     gallery_choice = st.selectbox(
         "Pilih kelompok grafik",
-        options=[
-            "Faktor Risiko Gagal Bayar (3 Grafik EDA)",
-            "Hasil Pelatihan Baseline XGBoost (5 Grafik)",
-            "Distribusi & Capping Data (3 Grafik EDA)",
-            "Outlier & Korelasi (2 Grafik EDA)",
-            "Semua Grafik EDA (8 Grafik)",
-        ],
-        index=0,
+        options=gallery_options,
         key="eval_gallery_select",
     )
 
-    if gallery_choice == "Hasil Pelatihan Baseline XGBoost (5 Grafik)":
+    if gallery_choice == "Evaluasi Perbandingan Model (2 Grafik)":
+        render_figure_gallery(EVAL_FIGURES_DIR, EVAL_FIGURES_SPEC, "reports/figures/evaluation/")
+    elif gallery_choice == "Hasil Pelatihan Baseline XGBoost (5 Grafik)":
         render_figure_gallery(BASELINE_FIGURES_DIR, BASELINE_FIGURES_SPEC, "reports/figures/baseline/")
     else:
         eda_map = {
