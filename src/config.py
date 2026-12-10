@@ -15,6 +15,7 @@ MODEL_METADATA_PATH = MODELS_DIR / "model_metadata.json"
 REPORTS_DIR = ROOT_DIR / "reports"
 EDA_FIGURES_DIR = REPORTS_DIR / "figures" / "eda"
 BASELINE_FIGURES_DIR = REPORTS_DIR / "figures" / "baseline"
+EVAL_FIGURES_DIR = REPORTS_DIR / "figures" / "evaluation"
 RESULTS_DIR = REPORTS_DIR / "results"
 EVAL_SUMMARY_PATH = RESULTS_DIR / "evaluation_summary.json"
 
@@ -238,6 +239,19 @@ BASELINE_FIGURES_SPEC = [
         "learning_curve_model_awal.png",
         "Kurva PR-AUC model awal XGBoost sebelum tuning",
         "Konfigurasi awal mencapai PR-AUC validasi 0,4104 pada iterasi ke-205 sebelum ditingkatkan ke 0,4114 lewat grid search.",
+    ),
+]
+
+EVAL_FIGURES_SPEC = [
+    (
+        "kurva_roc_pr_perbandingan.png",
+        "Kurva ROC dan Precision-Recall perbandingan XGBoost vs MLP pada data uji",
+        "Pada seed 42 (22.409 sampel uji), XGBoost mencatat ROC-AUC 0,8664 (PR-AUC 0,4113) dan MLP mencatat ROC-AUC 0,8641 (PR-AUC 0,4011).",
+    ),
+    (
+        "confusion_matrix_perbandingan.png",
+        "Confusion Matrix perbandingan XGBoost vs MLP pada data uji (seed 42)",
+        "MLP menghasilkan False Positive lebih rendah (952 vs 1.120, Precision lebih tinggi), sedangkan XGBoost menangkap True Positive lebih banyak (787 vs 717, Recall lebih tinggi).",
     ),
 ]
 

@@ -1,0 +1,57 @@
+{
+  "test_samples": 22409,
+  "positive_rate": 0.067,
+  "seeds": [42, 7, 123, 2024, 99],
+  "baseline": {
+    "name": "XGBoost (Baseline)",
+    "model_file": "xgb_baseline.json",
+    "config_file": "xgb_baseline_config.json",
+    "requires_scaling": false,
+    "threshold": 0.48,
+    "scale_pos_weight": 3.73,
+    "best_iteration": 591,
+    "seeds": [42, 7, 123, 2024, 99],
+    "architecture": "592 pohon keputusan (max_depth=3, 4.688 daun, 8.784 node)",
+    "confusion_matrix_seed42": {
+      "tn": 19788,
+      "fp": 1120,
+      "fn": 714,
+      "tp": 787
+    },
+    "metrics": {
+      "accuracy": "0.9162 ± 0.0031",
+      "precision": "0.4048 ± 0.0120",
+      "recall": "0.5288 ± 0.0162",
+      "f1_score": "0.4582 ± 0.0024",
+      "roc_auc": "0.8664 ± 0.0001",
+      "pr_auc": "0.4117 ± 0.0006",
+      "inference_ms": 2.911
+    }
+  },
+  "proposed": {
+    "name": "MLP PyTorch (Model Usulan)",
+    "model_file": "mlp_model.pt",
+    "config_file": "mlp_config.json",
+    "requires_scaling": true,
+    "threshold": 0.7896,
+    "pos_weight": 13.9,
+    "n_params": 3521,
+    "seeds": [42, 123, 2024, 7, 99],
+    "architecture": "18-64-32-1 (BatchNorm + ReLU + Dropout 0.3, 3.521 parameter)",
+    "confusion_matrix_seed42": {
+      "tn": 19956,
+      "fp": 952,
+      "fn": 784,
+      "tp": 717
+    },
+    "metrics": {
+      "accuracy": "0.9195 ± 0.0025",
+      "precision": "0.4163 ± 0.0106",
+      "recall": "0.4983 ± 0.0148",
+      "f1_score": "0.4534 ± 0.0019",
+      "roc_auc": "0.8642 ± 0.0001",
+      "pr_auc": "0.4014 ± 0.0010",
+      "inference_ms": 0.098
+    }
+  }
+}
